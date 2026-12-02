@@ -39,12 +39,31 @@
     <SetProperty Id="ARPINSTALLLOCATION" Value="[InstallFolder]" After="CostFinalize" Sequence="execute" />
 
     <!-- Where the install folder is, remembered so uninstall can sweep the whole tree (updater-added files too). -->
-    <Property Id="REMEMBEREDINSTALLFOLDER">
+    <Property Id="REMEMBEREDINSTALLFOLDER" Secure="yes">
       <RegistrySearch Id="FindInstallFolder" Root="HKCU" Key="Software\WinMirroring" Name="InstallFolder" Type="raw" />
     </Property>
 
     <!-- An optional seed file for first-run provisioning (pairing, rights, quiet mode). See Provision below. -->
     <Property Id="SEEDCONFIG" Secure="yes" />
+
+    <!--
+      Never restart Windows, whatever the command line says or leaves out: without this a quiet install that finds a
+      file in use restarts the computer by itself. A file still in use is put in place at the next ordinary restart
+      (exit code 3010). The Restart Manager is off too: CloseApp closes our own copy, and nobody else's program is
+      ours to close.
+    -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <!--
+      Start with Windows. AUTOSTART not given: on for a first install, left as the user has it on an upgrade, and
+      left alone when there already is such an entry (another copy on this device). AUTOSTART=1: on, whatever was
+      there. AUTOSTART=0: not touched. The entry is the one the app's own switch writes (AutostartRegistration).
+    -->
+    <Property Id="AUTOSTART" Secure="yes" />
+    <Property Id="EXISTINGRUN" Secure="yes">
+      <RegistrySearch Id="FindRun" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="$(var.RunName)" Type="raw" />
+    </Property>
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsFolder" Name="Programs">
@@ -72,31 +91,52 @@
     </UI>
 
     <!--
+      The commands below run through WixQuietExec: no console window, and what they print goes to the MSI log. Each
+      is a SetProperty (WixQuietExecCmdLine) and the action that runs it, in that order, so the sequence is spelled
+      out link by link (see InstallExecuteSequence): two SetProperty in a row would overwrite one another.
+
+      What the MSI Formatter does to a command, learnt the hard way: '[...]' is a property reference, so no
+      '[Type]::Member' (hence New-Object, and lower-casing instead of StringComparison), and an empty '{}' is
+      removed, so 'catch {}' becomes 'catch ;', which does not parse (1.0.85 and 1.0.86 never closed the app). A '{...}'
+      with a property reference inside loses its braces: take the property into a variable before the first brace.
+    -->
+    <!--
+      First-run provisioning: if SEEDCONFIG was given, drop it as provision.json in the data directory. The app
+      applies it once on first start (SettingsStore.Load, ProvisioningConfig) and moves it aside. Checked, and first
+      of all: a seed that was asked for and cannot be read stops the install before anything on the device is
+      touched, rather than leaving it installed and not set up.
+    -->
+    <SetProperty Id="WixQuietExecCmdLine"
+                 Action="SetDropProvision"
+                 After="CostFinalize"
+                 Sequence="execute"
+                 Condition="NOT Installed AND SEEDCONFIG"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference='Stop'; $s='[SEEDCONFIG]'; try { $d=Join-Path $env:LOCALAPPDATA '$(var.DataFolder)'; New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item -LiteralPath $s -Destination (Join-Path $d 'provision.json') -Force; exit 0 } catch { Write-Output ('SEEDCONFIG: ' + $_.Exception.Message); exit 1 }&quot;" />
+    <CustomAction Id="DropProvision" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Impersonate="yes" Return="check" />
+
+    <!--
       Close a running copy before its files are replaced or removed, and ONLY one running from this install folder,
       so a copy the user runs from elsewhere (a development build) is never touched. Signals the app's own exit
       event for a clean shutdown (speakers unmuted, virtual monitor detached), waits up to 20s, then forces it.
-      No '[...]' other than [InstallFolder]: the MSI Formatter would eat a '[Type]::Member', hence New-Object and
-      string comparison by lower-casing instead of StringComparison.
     -->
-    <CustomAction Id="CloseApp"
-                  Directory="LocalAppDataFolder"
-                  Execute="immediate"
-                  Impersonate="yes"
-                  Return="ignore"
-                  ExeCommand="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; $t='[InstallFolder]'.ToLower(); $f={ $p=$null; try { $p=$_.Path } catch {}; $p -and $p.ToLower().StartsWith($t) }; $procs=@(Get-Process -Name '$(var.ProcessName)' | Where-Object $f); if ($procs.Count -gt 0) { try { $e=New-Object System.Threading.EventWaitHandle($false,'AutoReset','$(var.ExitEventName)'); $null=$e.Set(); $e.Dispose() } catch {}; $procs | Wait-Process -Timeout 20; @(Get-Process -Name '$(var.ProcessName)' | Where-Object $f) | Stop-Process -Force }&quot;" />
+    <SetProperty Id="WixQuietExecCmdLine"
+                 Action="SetCloseApp"
+                 After="DropProvision"
+                 Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command &quot;$ErrorActionPreference='SilentlyContinue'; $t='[InstallFolder]'.ToLower(); $f={ $p=$null; try { $p=$_.Path } catch { $p=$null }; $p -and $p.ToLower().StartsWith($t) }; $procs=@(Get-Process -Name '$(var.ProcessName)' | Where-Object $f); if ($procs.Count -gt 0) { try { $e=New-Object System.Threading.EventWaitHandle($false,'AutoReset','$(var.ExitEventName)'); $null=$e.Set(); $e.Dispose() } catch { $e=$null }; $procs | Wait-Process -Timeout 20; @(Get-Process -Name '$(var.ProcessName)' | Where-Object $f) | Stop-Process -Force }; exit 0&quot;" />
+    <CustomAction Id="CloseApp" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <!--
-      First-run provisioning: if SEEDCONFIG was given, drop it as provision.json in the data directory. The app
-      applies it once on first start (SettingsStore.Load → ProvisioningConfig) and moves it aside. Only paired
-      peers, their rights and quiet mode are read from it, never the seed's own identity, so a whole settings.json
-      from an already-paired administrator device is a safe seed.
+      Uninstall (not the removal that is part of an upgrade): take the autostart entry away, but only if it starts
+      the copy being removed. The app's own switch writes the same value, so this covers that as well.
     -->
-    <CustomAction Id="DropProvision"
-                  Directory="LocalAppDataFolder"
-                  Execute="immediate"
-                  Impersonate="yes"
-                  Return="ignore"
-                  ExeCommand="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; $s='[SEEDCONFIG]'; if ($s -and (Test-Path -LiteralPath $s)) { $d=Join-Path $env:LOCALAPPDATA '$(var.DataFolder)'; New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item -LiteralPath $s -Destination (Join-Path $d 'provision.json') -Force }&quot;" />
+    <SetProperty Id="WixQuietExecCmdLine"
+                 Action="SetRemoveAutostart"
+                 After="RemoveRegistryValues"
+                 Sequence="execute"
+                 Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete &quot;HKCU\Software\Microsoft\Windows\CurrentVersion\Run&quot; /v $(var.RunName) /f" />
+    <CustomAction Id="RemoveAutostart" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <!-- Launch after install, from the exit-dialog checkbox. Does not wait for the app. -->
     <CustomAction Id="LaunchApp"
@@ -107,9 +147,12 @@
                   ExeCommand="&quot;[InstallFolder]$(var.ExeName)&quot;" />
 
     <InstallExecuteSequence>
-      <!-- Before files are touched, for both install and uninstall. -->
-      <Custom Action="CloseApp" Before="InstallValidate" />
-      <Custom Action="DropProvision" After="InstallFiles" Condition="NOT Installed AND SEEDCONFIG" />
+      <!-- In this order, before any file is touched: the seed, then the running copy (install and uninstall alike). -->
+      <Custom Action="DropProvision" After="SetDropProvision" Condition="NOT Installed AND SEEDCONFIG" />
+      <Custom Action="CloseApp" After="SetCloseApp" />
+      <Custom Action="RemoveAutostart"
+              After="SetRemoveAutostart"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND EXISTINGRUN ~&gt;&lt; InstallFolder" />
     </InstallExecuteSequence>
 
   </Package>
@@ -137,6 +180,23 @@
         <RegistryValue Root="HKCU" Key="Software\WinMirroring" Name="InstallFolder" Type="string" Value="[InstallFolder]" KeyPath="yes" />
         <!-- The updater adds files (hashed wwwroot assets) the MSI never recorded; this removes the folder whole. -->
         <util:RemoveFolderEx On="uninstall" Property="REMEMBEREDINSTALLFOLDER" />
+      </Component>
+
+      <!--
+        Permanent: an upgrade removes the old product first, and that must not take away an entry the new one does
+        not write again. The uninstall takes it away itself (RemoveAutostart).
+      -->
+      <Component Id="Autostart"
+                 Directory="InstallFolder"
+                 Guid="b5f0c1de-7a52-4c1f-9b0e-6a3f1d2c8e74"
+                 Permanent="yes"
+                 Condition="AUTOSTART = &quot;1&quot; OR (NOT AUTOSTART AND NOT WIX_UPGRADE_DETECTED AND NOT EXISTINGRUN)">
+        <RegistryValue Root="HKCU"
+                       Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                       Name="$(var.RunName)"
+                       Type="string"
+                       Value="&quot;[InstallFolder]$(var.ExeName)&quot; --minimized"
+                       KeyPath="yes" />
       </Component>
     </ComponentGroup>
   </Fragment>

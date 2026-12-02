@@ -1,7 +1,7 @@
 /** Everything the settings page shows, as the app hands it over. */
 
 export type SettingsState = {
-  device: { name: string; id: string; fingerprint: string; network: string; version: string; versionText: string; status: string }
+  device: { name: string; id: string; fingerprint: string; fingerprintFull: string; network: string; version: string; versionText: string; status: string }
   input: {
     enabled: boolean
     edgeResistance: number

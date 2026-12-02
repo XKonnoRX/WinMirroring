@@ -420,6 +420,68 @@ public sealed class NodeIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A device set up ahead of time (a provisioning file) already trusts the administrator's certificate, so when
+    /// the administrator asks to pair there is nobody to ask: the request is the yes it was waiting for. The rights
+    /// the file gave stay as they were.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceSetUpToTrustTheAdministratorPairsWithItWithoutAsking()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var discoveryAdmin = FreeUdpPort();
+        var discoveryDevice = FreeUdpPort();
+        var admin = CreateNode("SeedAdmin", discoveryAdmin, FreeTcpPort(), [$"127.0.0.1:{discoveryDevice}"]);
+        var device = CreateNode("SeedDevice", discoveryDevice, FreeTcpPort(), [$"127.0.0.1:{discoveryAdmin}"], accept: false);
+
+        var seed = new Settings.ProvisioningConfig
+        {
+            PairedPeers = [new Settings.PairedPeer { Id = admin.Identity.Id, Name = "SeedAdmin", Fingerprint = admin.Identity.Fingerprint }],
+        };
+        seed.PairedPeers[0].Permissions.Set(Settings.PeerRight.Console, true);
+        seed.Apply(device.Settings);
+
+        await admin.StartAsync();
+        await device.StartAsync();
+        await WaitUntilAsync(
+            () => admin.Peers.TryGet(device.Identity.Id, out var peer) && peer.TransportEndPoint is not null,
+            TimeSpan.FromSeconds(15), "the administrator never discovered the device", ct);
+
+        Assert.True(await admin.PairAsync(device.Identity.Id, ct), "the device did not take the administrator's request");
+        Assert.Null(_ui[device].ShownCode);
+        await WaitUntilAsync(() => IsReady(admin, device) && IsReady(device, admin), TimeSpan.FromSeconds(10), "they never came up paired", ct);
+
+        var record = Assert.Single(device.Settings.PairedPeers);
+        Assert.False(record.AwaitingTheirTrust);
+        Assert.True(device.Settings.IsAllowed(admin.Identity.Id, Settings.PeerRight.Console));
+    }
+
+    /// <summary>The administrator's id with another certificate is a stranger, and is asked about like one.</summary>
+    [Fact]
+    public async Task TheAdministratorsIdWithAnotherCertificateIsNotTrustedAhead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var discoveryFake = FreeUdpPort();
+        var discoveryDevice = FreeUdpPort();
+        var fake = CreateNode("SeedFake", discoveryFake, FreeTcpPort(), [$"127.0.0.1:{discoveryDevice}"]);
+        var device = CreateNode("SeedVictim", discoveryDevice, FreeTcpPort(), [$"127.0.0.1:{discoveryFake}"], accept: false);
+
+        new Settings.ProvisioningConfig
+        {
+            PairedPeers = [new Settings.PairedPeer { Id = fake.Identity.Id, Name = "SeedAdmin", Fingerprint = device.Identity.Fingerprint }],
+        }.Apply(device.Settings);
+
+        await fake.StartAsync();
+        await device.StartAsync();
+        await WaitUntilAsync(
+            () => fake.Peers.TryGet(device.Identity.Id, out var peer) && peer.TransportEndPoint is not null,
+            TimeSpan.FromSeconds(15), "the impostor never discovered the device", ct);
+
+        Assert.False(await fake.PairAsync(device.Identity.Id, ct));
+        Assert.Empty(fake.Settings.PairedPeers);
+        Assert.True(Assert.Single(device.Settings.PairedPeers).AwaitingTheirTrust);
+    }
+
+    /// <summary>
     /// The rule that test rests on, as a table. A pairing is given up only when this device really did say "paired"
     /// in the handshake and the other one is known to have had it paired before; every other way of ending up in
     /// an unpaired session with a device this one has paired is something else.

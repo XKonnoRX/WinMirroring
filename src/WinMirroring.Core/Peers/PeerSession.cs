@@ -35,6 +35,7 @@ public sealed class PeerSession : IAsyncDisposable
     private readonly DeviceIdentity _identity;
     private readonly IPairingUserInterface _pairingUi;
     private readonly Func<PeerSession, Task> _onPaired;
+    private readonly Func<PeerSession, bool> _trustedAhead;
     private readonly Power.PowerMode _power;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _cts = new();
@@ -64,6 +65,7 @@ public sealed class PeerSession : IAsyncDisposable
         HandshakeResult handshake,
         IPairingUserInterface pairingUi,
         Func<PeerSession, Task> onPaired,
+        Func<PeerSession, bool> trustedAhead,
         Power.PowerMode power,
         ILogger logger)
     {
@@ -71,6 +73,7 @@ public sealed class PeerSession : IAsyncDisposable
         _identity = identity;
         _pairingUi = pairingUi;
         _onPaired = onPaired;
+        _trustedAhead = trustedAhead;
         _power = power;
         _logger = logger;
 
@@ -355,7 +358,17 @@ public sealed class PeerSession : IAsyncDisposable
         bool accepted;
         try
         {
-            accepted = await _pairingUi.ConfirmIncomingPairingAsync(prompt, confirmation.Token).ConfigureAwait(false);
+            // The owner already said yes to this very device, by its certificate, before it ever asked: the
+            // administrator named in the file this device was set up with. There is nothing left to ask here.
+            accepted = _trustedAhead(this);
+            if (accepted)
+            {
+                _logger.LogInformation("{Peer} was trusted here ahead of time; its request to pair is accepted without asking", PeerName);
+            }
+            else
+            {
+                accepted = await _pairingUi.ConfirmIncomingPairingAsync(prompt, confirmation.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {

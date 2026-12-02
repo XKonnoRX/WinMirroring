@@ -64,6 +64,7 @@ public sealed partial class MainViewModel : ObservableObject
         DeviceName = node.Settings.DeviceName;
         DeviceId = node.Identity.Id;
         Fingerprint = CertificateFingerprint.ToDisplay(node.Identity.Fingerprint);
+        FingerprintFull = node.Identity.Fingerprint;
         DiscoveryPort = node.Settings.DiscoveryPort;
         TransportPort = node.Settings.TransportPort;
         StartWithWindows = AutostartRegistration.IsEnabled();
@@ -155,6 +156,9 @@ public sealed partial class MainViewModel : ObservableObject
     public string DeviceId { get; }
 
     public string Fingerprint { get; }
+
+    /// <summary>The whole SHA-256 fingerprint (64 hex), for copying — the identity used in pairings and seeds, of which <see cref="Fingerprint"/> shows only the first digits.</summary>
+    public string FingerprintFull { get; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PairCommand))]

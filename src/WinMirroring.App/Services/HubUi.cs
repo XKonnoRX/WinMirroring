@@ -160,7 +160,9 @@ public sealed class HubUi
         false,
         null,
         [],
-        []);
+        [],
+        via.Fingerprint,
+        false);
 
     private DeviceDto Describe(PeerInfo? peer, PeerIntroduction? via)
     {
@@ -193,7 +195,9 @@ public sealed class HubUi
             !self && !online && _vm.CanWake(id),
             route,
             alsoAt,
-            Rights(id, self, peer));
+            Rights(id, self, peer),
+            self ? _node.Identity.Fingerprint : peer!.Fingerprint ?? string.Empty,
+            self || peer!.State != PeerState.Offline);
     }
 
     /// <summary>The order the rights are shown in, with what each is called here.</summary>
@@ -627,7 +631,13 @@ public sealed class HubUi
         List<string> AlsoAt,
 
         /// <summary>What this device is allowed to do here, right by right; empty unless it is paired.</summary>
-        List<RightDto> Permissions);
+        List<RightDto> Permissions,
+
+        /// <summary>The whole fingerprint (64 hex), for copying; <see cref="Fingerprint"/> is only its first 16 digits.</summary>
+        string FingerprintFull,
+
+        /// <summary>On the network now, connected or not. The list keeps devices that have left it; the page must not offer those as nearby.</summary>
+        bool Nearby);
 
     /// <summary>One right of a paired device: its name, what it is called, the owner's own answer (null = default), and the value in force.</summary>
     private sealed record RightDto(string Key, string Label, bool? Override, bool Effective);

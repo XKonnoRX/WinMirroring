@@ -30,7 +30,12 @@ export type Device = {
   /** The address without a port: empty when this device has not been seen on the network yet. */
   host: string
   rtt: string
+  /** The short form to compare by eye: the first 16 digits in fours. */
   fingerprint: string
+  /** All 64 digits: what a pairing is made of, and what a seed for the installer needs. */
+  fingerprintFull: string
+  /** On the network now, connected or not. */
+  nearby: boolean
   lastError: string | null
   version: string | null
   canUpdate: boolean

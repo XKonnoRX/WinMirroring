@@ -1,3 +1,4 @@
+import { CopyButton } from '../ui/controls'
 import { Device } from './model'
 
 type Run = (name: string, extra?: { deviceId?: string; monitor?: string | null; text?: string }) => void
@@ -23,7 +24,7 @@ export function Inspector({
     <aside className="inspector">
       <header className="inspector-head">
         <div>
-          <h2>{device.name}</h2>
+          <h2>{device.name} <CopyButton value={device.name} title="Копировать имя" /></h2>
           <span className="inspector-state">
             <span className={`dot${device.online ? ' dot-on' : ''}`} /> {device.state}
             {device.rtt && ` · ${device.rtt}`}
@@ -44,7 +45,7 @@ export function Inspector({
             </p>
             <dl className="inspector-facts">
               <dt>Отпечаток</dt>
-              <dd className="mono">{device.fingerprint || '—'}</dd>
+              <dd className="mono">{device.fingerprint || '—'} <CopyButton value={device.fingerprintFull} title="Копировать отпечаток целиком" /></dd>
             </dl>
             <button className="btn btn-accent wide" onClick={() => run('trust')}>Доверять</button>
           </section>
@@ -223,7 +224,7 @@ export function Inspector({
                   </>
                 )}
                 <dt>Отпечаток</dt>
-                <dd className="mono">{device.fingerprint || '—'}</dd>
+                <dd className="mono">{device.fingerprint || '—'} <CopyButton value={device.fingerprintFull} title="Копировать отпечаток целиком" /></dd>
               </dl>
               <div className="inspector-row">
                 {placed && <button className="btn wide" onClick={onRemove}>Убрать с поля</button>}

@@ -146,6 +146,22 @@ public sealed class PeerSessionManager : IAsyncDisposable
         return record is not null && string.Equals(record.Id, peerId, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Whether this device already trusts the one asking to pair and is only waiting for its yes: an administrator
+    /// device named in the provisioning file, or one trusted on another's word. Its request to pair IS that yes, so
+    /// nobody here is asked a second time (on a device looked after from afar there may be nobody to ask).
+    ///
+    /// It takes the same id AND the certificate the record pins, which the connection has proved the other side
+    /// holds the key of; a device of that name with another certificate is asked about like any stranger. Read from
+    /// the list as it is now, not from the handshake's answer, so a pairing the owner has since removed is no yes.
+    /// </summary>
+    private bool IsTrustedAhead(PeerSession session)
+    {
+        var record = _settings.FindPairedByFingerprint(session.PeerFingerprint);
+        return record is { AwaitingTheirTrust: true }
+            && string.Equals(record.Id, session.PeerId, StringComparison.Ordinal);
+    }
+
     /// <summary>Addresses to probe for paired peers that are not currently visible.</summary>
     public IReadOnlyCollection<IPEndPoint> RememberedDiscoveryEndPoints()
     {
@@ -509,7 +525,7 @@ public sealed class PeerSessionManager : IAsyncDisposable
 
     private async Task<PeerSession> RegisterSessionAsync(PeerConnection connection, HandshakeResult handshake)
     {
-        var session = new PeerSession(connection, _identity, handshake, _pairingUi, OnPairedAsync, _power, _logger);
+        var session = new PeerSession(connection, _identity, handshake, _pairingUi, OnPairedAsync, IsTrustedAhead, _power, _logger);
 
         PeerSession? loser = null;
         PeerSession winner;

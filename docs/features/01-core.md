@@ -66,10 +66,10 @@
 
 ### Предварительная настройка при первом запуске (`ProvisioningConfig`, с 1.0.85)
 
-**Что делает.** Позволяет разложить приложение по устройствам уже спаренным, с нужными правами и в тихом режиме — не настраивая каждое руками. Установщик (MSI) кладёт в каталог данных файл `provision.json`; при первом старте приложение применяет его один раз и убирает в сторону. Нужно для удалённого администрирования: поставил `msiexec … SEEDCONFIG=seed.json` — устройство поднялось уже готовым. Сборка MSI и формат вызова — в 09, «Установщик (MSI)».
+**Что делает.** Позволяет разложить приложение по устройствам уже спаренным, с нужными правами и в тихом режиме — не настраивая каждое руками. Установщик (MSI) кладёт в каталог данных файл `provision.json`; при первом старте приложение применяет его один раз и убирает в сторону. Нужно для удалённого администрирования: поставил `msiexec … SEEDCONFIG=seed.json` — устройство поднялось с доверием админу, и тому остаётся один раз нажать «Сопрячь». Сборка MSI и формат вызова — в 09, «Установщик (MSI)»; раскатка в домене — `docs/DEPLOY-DOMAIN.md`.
 
 **Как устроено.** `src/WinMirroring.Core/Settings/ProvisioningConfig.cs`; применяется в `SettingsStore.Load` после разбора `settings.json`.
-- Из seed читаются **только** три поля: `pairedPeers`, `quietMode`, `manualPeerAddresses`. Всё остальное (в том числе `deviceId`, `certificateThumbprint`) игнорируется десериализацией — поэтому безопасно давать как seed даже целиком снятый `settings.json` админ-устройства: чужую идентичность устройство не возьмёт, свои id и сертификат создаст сам.
+- Из seed читаются **только** три поля: `pairedPeers`, `quietMode`, `manualPeerAddresses`. Всё остальное (в том числе `deviceId`, `certificateThumbprint`) игнорируется десериализацией: чужую идентичность устройство не возьмёт, свои id и сертификат создаст само. Целый `settings.json` админ-устройства поэтому безвреден, но как seed бесполезен: самого админа в его `pairedPeers` нет.
 - `ProvisioningConfig.Apply(settings)` — **добавляюще и один раз**: сопряжённое устройство добавляется, только если его ещё нет по `id` (существующее сопряжение, его отпечаток, имя и права не трогаются); `manualPeerAddresses` объединяются; `quietMode` ставится, если отличается. Возвращает список применённого.
 - Добавленному по seed устройству принудительно ставится `PairedPeer.AwaitingTheirTrust = true` (независимо от того, что в seed). Сопряжение из seed всегда одностороннее: админ-устройство не знало id этого устройства до его первого запуска и ещё не доверилось в ответ. Без пометки первая же связь с **живым** админ-устройством, которое нас не знает, была бы прочитана как `Forgotten` и запись бы удалилась (см. «Разрыв сопряжения», правило `WhatUnpairedMeans`); с пометкой — `NotTheirsYet`, запись сохраняется. Пометка снимается сама на первой сессии `Ready`, когда админ подтвердит это устройство. Права в seed — это то, что **новое устройство разрешает админ-устройству** (например `Console` — админу можно открыть на новом устройстве консоль).
 - `SettingsStore`: `ProvisionPath` = `<каталог>\provision.json`, свойства `Provisioned` (`IReadOnlyList<string>?` — что применено) и `ProvisionError`. Порядок в `Load`:
@@ -82,7 +82,7 @@
 **Ограничения и запасные пути.**
 - Применяется ровно один раз (файл уходит в `*.applied-*`); чтобы перенастроить, нужен новый `provision.json`. Снятие сопряжения владельцем после этого seed обратно не вернёт.
 - Идентичность через seed задать нельзя намеренно — у каждого устройства своя.
-- Сопряжение остаётся односторонним (`AwaitingTheirTrust`), пока админ-устройство не доверится этому устройству в ответ: само по себе seed не делает связь взаимной (сессия не станет `Ready`, команды не пойдут). Админ подтверждает новое устройство один раз — при его подключении или по цепочке через общего знакомого (`PeerIntroductions`). После этого пометка снимается, и права из seed начинают действовать.
+- Сопряжение остаётся односторонним (`AwaitingTheirTrust`), пока админ-устройство не доверится этому устройству в ответ: само по себе seed не делает связь взаимной (сессия не станет `Ready`, команды не пойдут). Админ один раз нажимает «Сопрячь» у нового устройства (или доверие доходит по цепочке, `PeerIntroductions`); устройство принимает этот запрос без вопроса (с 1.0.87, см. «Сопряжение подтверждением»). После этого пометка снимается, и права из seed начинают действовать.
 
 **Тесты.** `ProvisioningTests` (`AFreshDeviceComesUpPairedWithRightsAndQuiet`, `TheSeededPeerWaitsForTheAdminToTrustBackInsteadOfBeingForgotten`, `TheSeedNeverGivesTheDeviceSomeoneElsesIdentity`, `TheSeedIsMovedAsideAndNotAppliedTwice`, `AnExistingPairingIsLeftAsItIs`, `ABrokenSeedIsSetAsideAndTheDeviceStillStarts`).
 
@@ -324,6 +324,7 @@
 - `src/WinMirroring.Core/Pairing/PairingCrypto.cs`: `ConfirmationCode` = первые 4 байта SHA-256 от `"WinMirroring-confirmation-v1"` и двух отпечатков (в верхнем регистре, отсортированных) по модулю 1 000 000, в виде `"123 456"`; `GenerateNonce` — 32 случайных байта (вызов рукопожатия).
 - Инициатор (`PeerSessionManager.PairAsync` → `PeerSession.PairAsync`): при отсутствии сессии соединяется по адресу из каталога, `Unpaired → Pairing`, шлёт `pair-request`, ждёт `pair-result` до `PairingTimeout` 2 минуты; по тайм-ауту или отмене шлёт `pair-cancel`.
 - Ответчик (`HandlePairRequestAsync`, отдельная задача, чтобы диалог не блокировал пинг): спрашивает пользователя (тоже до 2 минут), при согласии сохраняет запись, шлёт `pair-result(true)` и только потом становится `Ready`. Инициатор сохраняет запись и становится `Ready` прямо в цикле приёма, до чтения следующего кадра.
+- Без вопроса (с 1.0.87): если у ответчика для просящего уже есть запись с `AwaitingTheirTrust` — тот же id и тот же закреплённый сертификат (`PeerSessionManager.IsTrustedAhead`), то есть владелец доверился ему заранее (seed установщика или «Доверять» по цепочке), — запрос принимается без окна: он и есть ожидаемое «да». Тот же id с другим сертификатом и снятая запись — обычный вопрос. Права из записи сохраняются.
 - Сохранение (`OnPairedAsync`): `PairedPeer` с id, именем, отпечатком, временем, портами и адресом соединения.
 - Причины неудачи: `not-pairable`, `rejected`, `timeout`, `cancelled`, `connection-lost`, `protocol-error`, `storage-error`.
 
@@ -333,7 +334,7 @@
 
 **Ограничения и запасные пути.** Сертификаты уже доказаны рукопожатием, поэтому «Принять» без сверки кода при активном посреднике делает посредника доверенным (осознанное решение, описано в `docs/ARCHITECTURE.md`). Запрос сопряжения может прислать любое устройство из допустимой подсети. В комментариях кода (`PairedPeer`, `PeerSessionManager.PairAsync`, заголовок `NodeIntegrationTests`) осталось слово «PIN», хотя PIN с протокола v3 нет.
 
-**Тесты.** `PairingCryptoTests` (`BothDevicesShowTheSameCode`, `CodeIsSixDigitsInTwoGroups`, `AnotherCertificateGivesAnotherCode`), `NodeIntegrationTests` (`TwoNodesDiscoverPairAndReconnect`, `RejectedPairingIsNotStored`, `APairingThatWasRefusedIsNotTakenForOneThatWasBroken`).
+**Тесты.** `PairingCryptoTests` (`BothDevicesShowTheSameCode`, `CodeIsSixDigitsInTwoGroups`, `AnotherCertificateGivesAnotherCode`), `NodeIntegrationTests` (`TwoNodesDiscoverPairAndReconnect`, `RejectedPairingIsNotStored`, `ADeviceSetUpToTrustTheAdministratorPairsWithItWithoutAsking`, `TheAdministratorsIdWithAnotherCertificateIsNotTrustedAhead`, `APairingThatWasRefusedIsNotTakenForOneThatWasBroken`).
 
 ### Разрыв сопряжения, в том числе «нас забыли»
 

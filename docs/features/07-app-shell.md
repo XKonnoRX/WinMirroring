@@ -79,7 +79,7 @@
 
 **Как устроено.** `Services/AutostartRegistration.cs`: значение `WinMirroring` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"<Environment.ProcessPath>" --minimized`. `IsEnabled()` — значение есть и содержит путь текущего exe. `MainViewModel.OnStartWithWindowsChanged` вызывает `Set` и пишет `AppSettings.StartWithWindows`.
 
-**Настройки.** `AppSettings.StartWithWindows` (false). Начальное значение свойства `MainViewModel.StartWithWindows` берётся из реестра, не из настроек.
+**Настройки.** `AppSettings.StartWithWindows` (false). Начальное значение свойства `MainViewModel.StartWithWindows` берётся из реестра, не из настроек. То же значение при первой установке пишет MSI (с 1.0.87, см. 09, «Установщик (MSI)»), поэтому переключатель его показывает и выключает; обновление выключенное не включает.
 
 **Ограничения и запасные пути.** После переноса папки установки запись указывает на старый путь и `IsEnabled()` возвращает false. Ошибка записи в реестр — строка в `StatusText`.
 

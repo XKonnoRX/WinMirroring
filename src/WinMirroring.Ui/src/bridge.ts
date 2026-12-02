@@ -77,7 +77,9 @@ const device = (over: Record<string, unknown>) => ({
   state: 'на связи',
   address: '192.168.1.191:47621',
   rtt: '3 мс',
-  fingerprint: 'AB:CD:EF:01:23:45',
+  fingerprint: 'ABCD EF01 2345 6789',
+  fingerprintFull: 'ABCDEF0123456789'.repeat(4),
+  nearby: true,
   lastError: null,
   version: '1.0.14',
   canUpdate: false,
@@ -141,6 +143,8 @@ const sample = {
       monitors: [{ key: 'tab-1', label: 'Монитор 1 · основной', size: '1920×1280', width: 1920, height: 1280, left: 0, top: 0, primary: true }],
     }),
     device({ id: 'pc', name: 'Домашний ПК', online: false, state: 'не на связи', version: null, hasVirtualDisplay: null, canWake: true, route: null }),
+    // Left the network and was never paired: must not be offered as nearby.
+    device({ id: 'gone', name: 'GONE-PC', paired: false, online: false, nearby: false, state: 'не на связи', route: null }),
     device({ id: 'new', name: 'LAPTOP-X1', paired: false, state: 'найдено рядом', version: null, hasVirtualDisplay: null }),
     device({
       id: 'studio',
@@ -166,7 +170,8 @@ const sampleSettings = {
   device: {
     name: 'KONNY',
     id: '6f780cba46ba408fa8078e6ee0cfb38d',
-    fingerprint: 'A8:CD:EF:01:23:45:67:89',
+    fingerprint: 'A8CD EF01 2345 6789',
+    fingerprintFull: 'A8CDEF0123456789'.repeat(4),
     network: 'TCP: 192.168.1.156:47621; обнаружение: UDP 47620',
     version: '1.0.16',
     versionText: 'Версия 1.0.16, последняя.',

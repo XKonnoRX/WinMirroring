@@ -92,12 +92,14 @@ export function Text({
   label,
   hint,
   placeholder,
+  trailing,
 }: {
   value: string
   onChange: (value: string) => void
   label: ReactNode
   hint?: ReactNode
   placeholder?: string
+  trailing?: ReactNode
 }) {
   const [text, setText] = useState(value)
   useEffect(() => setText(value), [value])
@@ -117,8 +119,63 @@ export function Text({
           onBlur={() => text !== value && onChange(text)}
           onKeyDown={(e) => e.key === 'Enter' && text !== value && onChange(text)}
         />
+        {trailing}
       </span>
     </div>
+  )
+}
+
+/**
+ * Puts `value` on the clipboard, and shows a tick for a moment if it got there. The page is served over https
+ * (winmirroring.local), so the async clipboard API is there; a hidden textarea covers a refusal.
+ */
+export function CopyButton({ value, title = 'Копировать' }: { value: string; title?: string }) {
+  const [done, setDone] = useState(false)
+
+  const copy = async () => {
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(value)
+      copied = true
+    } catch {
+      const area = document.createElement('textarea')
+      area.value = value
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      area.select()
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        /* nothing more to try */
+      }
+      document.body.removeChild(area)
+    }
+    if (!copied) return
+    setDone(true)
+    window.setTimeout(() => setDone(false), 1200)
+  }
+
+  return (
+    <button
+      type="button"
+      className={`copy${done ? ' is-done' : ''}`}
+      title={title}
+      aria-label={title}
+      disabled={!value}
+      onClick={() => void copy()}
+    >
+      {done ? (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M13 4.5 6.5 11 3 7.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H3.5A1.5 1.5 0 0 0 2 4v5.5A1.5 1.5 0 0 0 3.5 11H5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      )}
+    </button>
   )
 }
 

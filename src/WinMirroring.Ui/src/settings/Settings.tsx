@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { invoke, on } from '../bridge'
-import { Choice, Num, Section, Text, Toggle } from '../ui/controls'
+import { Choice, CopyButton, Num, Section, Text, Toggle } from '../ui/controls'
 import { SettingsState } from './model'
 import './Settings.css'
 
@@ -104,12 +104,13 @@ export function Settings() {
                 hint="Под этим именем его видят остальные. Сохраняется сразу, как только вы уйдёте из поля или нажмёте Enter; остальные узнают новое имя в течение нескольких секунд."
                 value={state.device.name}
                 onChange={(v) => void set('device.name', v)}
+                trailing={<CopyButton value={state.device.name} title="Копировать имя" />}
               />
               <div className="facts">
                 <dt>Идентификатор</dt>
-                <dd className="mono">{state.device.id}</dd>
+                <dd className="mono">{state.device.id} <CopyButton value={state.device.id} title="Копировать идентификатор" /></dd>
                 <dt>Отпечаток</dt>
-                <dd className="mono">{state.device.fingerprint}</dd>
+                <dd className="mono">{state.device.fingerprintFull} <CopyButton value={state.device.fingerprintFull} title="Копировать отпечаток" /></dd>
                 <dt>Сеть</dt>
                 <dd>{state.device.network}</dd>
               </div>

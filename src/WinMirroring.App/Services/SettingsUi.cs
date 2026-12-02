@@ -99,6 +99,7 @@ public sealed class SettingsUi
             name = _vm.DeviceName,
             id = _vm.DeviceId,
             fingerprint = _vm.Fingerprint,
+            fingerprintFull = _vm.FingerprintFull,
             network = _vm.NetworkSummary,
             version = DeviceInfoService.LocalVersion.ToString(3),
             versionText = _vm.VersionText,

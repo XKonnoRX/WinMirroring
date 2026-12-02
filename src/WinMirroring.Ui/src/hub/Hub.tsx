@@ -81,7 +81,7 @@ export function Hub() {
 
   const placedGroups = useMemo(() => groups.filter((g) => placeOf.has(g.device.id)), [groups, placeOf])
   const unplaced = useMemo(() => groups.filter((g) => !placeOf.has(g.device.id) && g.device.paired), [groups, placeOf])
-  const discovered = useMemo(() => groups.map((g) => g.device).filter((d) => !d.paired), [groups])
+  const discovered = useMemo(() => groups.map((g) => g.device).filter((d) => !d.paired && (d.nearby || d.introducedBy)), [groups])
   const dirty = useMemo(() => !samePlacements(places, saved), [places, saved])
   const selectedDevice = useMemo(() => hub?.devices.find((d) => d.id === selected) ?? null, [hub, selected])
 

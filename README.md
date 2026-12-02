@@ -30,27 +30,27 @@ dotnet run --project src/WinMirroring.App
 
 ## Установка (MSI)
 
-У каждого выпуска, кроме `WinMirroring-win-x64.zip` (им обновляется уже установленная копия), есть **`WinMirroring-win-x64.msi`** — установщик на уровне пользователя: ставится без запроса прав администратора в `%LocalAppData%\Programs\WinMirroring`, добавляет ярлык в меню «Пуск» и запись в «Приложениях и возможностях». Подписи нет, поэтому при первом запуске сработает SmartScreen («Подробнее» → «Выполнить в любом случае»). Дальше приложение обновляет себя само (см. «Обновление»); MSI нужен только для первой установки.
+У каждого выпуска, кроме `WinMirroring-win-x64.zip` (им обновляется уже установленная копия), есть **`WinMirroring-win-x64.msi`** — установщик на уровне пользователя: ставится без запроса прав администратора в `%LocalAppData%\Programs\WinMirroring`, добавляет ярлык в меню «Пуск» и запись в «Приложениях и возможностях». Подписи нет, поэтому при первом запуске сработает SmartScreen («Подробнее» → «Выполнить в любом случае»). Дальше приложение обновляет себя само (см. «Обновление»); MSI нужен только для первой установки. Компьютер установщик не перезагружает (с 1.0.87; MSI 1.0.85 и 1.0.86 не используйте), автозапуск с Windows включает сам (`AUTOSTART=0` — не включать).
 
 **Установка с предварительной настройкой (для удалённого администрирования).** Устройство можно поставить сразу спаренным с нужными устройствами, с выданными им правами и в тихом режиме — через файл-seed:
 
 ```powershell
-msiexec /i WinMirroring-win-x64.msi /qn SEEDCONFIG="C:\path\to\seed.json"
+msiexec /i WinMirroring-win-x64.msi /qn /norestart SEEDCONFIG="C:\path\to\seed.json"
 ```
 
-Seed — это JSON, у которого берутся только `pairedPeers`, `quietMode` и `manualPeerAddresses` (идентичность, если она там есть, игнорируется, так что безопасно отдать как seed целиком снятый `settings.json` админ-устройства):
+Seed — это JSON, у которого берутся только `pairedPeers`, `quietMode` и `manualPeerAddresses` ; `id` и `fingerprint` (все 64 знака) админ-устройства копируются кнопками в «Параметры → Устройство → Это устройство»:
 
 ```json
 {
   "quietMode": true,
   "pairedPeers": [
-    { "id": "admin-pc", "name": "AdminPC", "fingerprint": "AA:BB:CC",
+    { "id": "<32 знака>", "name": "AdminPC", "fingerprint": "<64 знака>",
       "permissions": { "rights": { "Console": true } } }
   ]
 }
 ```
 
-Приложение применяет seed один раз при первом старте и добавляюще: уже заведённое сопряжение он не перезаписывает. Сопряжение из seed одностороннее — новое устройство доверяет администратору, но связь станет рабочей только после того, как администратор один раз подтвердит это устройство (при его подключении или по цепочке через общего знакомого); до тех пор запись ждёт (`AwaitingTheirTrust`). Собрать MSI вручную: `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish`, затем `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=X.Y.Z`. Подробности — в [09-shell-cli-release.md](docs/features/09-shell-cli-release.md), раздел «Установщик (MSI)».
+Приложение применяет seed один раз при первом старте и добавляюще: уже заведённое сопряжение он не перезаписывает. Сопряжение из seed одностороннее — новое устройство доверяет администратору, но связь станет рабочей только после того, как администратор один раз нажмёт у него «Сопрячь» (на самом устройстве подтверждать ничего не надо); до тех пор запись ждёт (`AwaitingTheirTrust`). Как разложить по компьютерам домена — [docs/DEPLOY-DOMAIN.md](docs/DEPLOY-DOMAIN.md). Собрать MSI вручную: `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish`, затем `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=X.Y.Z`. Подробности — в [09-shell-cli-release.md](docs/features/09-shell-cli-release.md), раздел «Установщик (MSI)».
 
 ## Обновление
 

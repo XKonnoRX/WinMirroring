@@ -1,0 +1,21 @@
+{
+  // quietMode: только значок в трее. manualPeerAddresses: имя или IP админ-устройства (нужно, если оно в другой подсети).
+  "quietMode": true,
+  "manualPeerAddresses": ["admin-pc.corp.local"],
+  "pairedPeers": [
+    {
+      // Параметры -> Устройство -> Это устройство на админ-устройстве: «Идентификатор» и «Отпечаток» (64 знака), кнопки «копировать».
+      "id": "00000000000000000000000000000000",
+      "name": "ADMIN-PC",
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+      "permissions": {
+        "rights": {
+          "ViewScreen": true,
+          "ControlInput": true,
+          "Console": true,
+          "ElevatedConsole": false
+        }
+      }
+    }
+  ]
+}

@@ -230,6 +230,35 @@ button {
   flex: none;
 }
 
+.copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  vertical-align: middle;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.copy.is-done {
+  color: var(--accent-bright);
+}
+
+.copy:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .suffix {
   color: var(--text-faint);
   font-size: 12.5px;

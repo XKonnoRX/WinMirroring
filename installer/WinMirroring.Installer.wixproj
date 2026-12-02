@@ -30,7 +30,10 @@
     <!-- The data-directory folder under %LocalAppData% where provision.json is dropped; a test build points it elsewhere. -->
     <DataFolder Condition="'$(DataFolder)' == ''">WinMirroring</DataFolder>
 
-    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir);ProcessName=$(ProcessName);ExitEventName=$(ExitEventName);ExeName=$(ExeName);DataFolder=$(DataFolder)</DefineConstants>
+    <!-- The name of the autostart value in HKCU Run; a test build uses another, so the real one is never touched. -->
+    <RunName Condition="'$(RunName)' == ''">WinMirroring</RunName>
+
+    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir);ProcessName=$(ProcessName);ExitEventName=$(ExitEventName);ExeName=$(ExeName);DataFolder=$(DataFolder);RunName=$(RunName)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
