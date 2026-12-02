@@ -195,7 +195,7 @@ public sealed class SettingsUi
                 .ToList(),
             addresses = _node.Settings.ManualPeerAddresses.ToList(),
         },
-        startup = new { withWindows = _vm.StartWithWindows, autoUpdate = _vm.AutoUpdate },
+        startup = new { withWindows = _vm.StartWithWindows, autoUpdate = _vm.AutoUpdate, quietMode = _vm.QuietMode },
         health = _health.Snapshot.Select(f => new { name = f.Name, ok = f.Ok, detail = f.Detail }).ToList(),
     };
 
@@ -336,6 +336,7 @@ public sealed class SettingsUi
                 break;
 
             case "startup.withWindows": _vm.StartWithWindows = Flag(); break;
+            case "startup.quietMode": _vm.QuietMode = Flag(); break;
             case "startup.autoUpdate": _vm.AutoUpdate = Flag(); break;
 
             default: return $"Непонятная настройка: {change.Key}";

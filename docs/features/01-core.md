@@ -509,6 +509,7 @@
 | `AutoUpdate` | `true` | проверять GitHub Releases и ставить обновления в простое |
 | `MenuButtonX`, `MenuButtonY` | −1, −1 | положение плавающей кнопки меню (−1: угол по умолчанию) |
 | `MenuButtonHidden` | `false` | кнопка скрыта пользователем |
+| `QuietMode` | `false` | тихий режим: только значок в трее, читается приложением (с 1.0.83) |
 | `Input` | `new InputSettings()` | общий ввод и раскладка |
 | `Clipboard` | `new ClipboardSettings()` | буфер обмена |
 | `Audio` | `new AudioSettings()` | звук |

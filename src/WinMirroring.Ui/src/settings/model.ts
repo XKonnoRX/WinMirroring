@@ -74,6 +74,6 @@ export type SettingsState = {
     interfaces: { id: string; name: string; address: string; details: string; selected: boolean; vpn: boolean }[]
     addresses: string[]
   }
-  startup: { withWindows: boolean; autoUpdate: boolean }
+  startup: { withWindows: boolean; autoUpdate: boolean; quietMode: boolean }
   health: { name: string; ok: boolean; detail: string }[]
 }

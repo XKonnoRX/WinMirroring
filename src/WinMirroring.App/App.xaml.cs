@@ -40,6 +40,7 @@ public partial class App : Application
     private Mutex? _singleInstance;
     private ServiceProvider? _services;
     private TaskbarIcon? _trayIcon;
+    private bool _quiet;
     private MainWindow? _mainWindow;
     private bool _exiting;
 
@@ -293,6 +294,7 @@ public partial class App : Application
             health.Set("Управление окнами администратора", true, "выключено (окна администратора не принимают ввод с других устройств)");
         }
 
+        _quiet = node.Settings.QuietMode;
         CreateTrayIcon();
         CreateFloatingMenu(node);
         _services.GetRequiredService<DialogPairingUi>().Notify = ShowNotification;
@@ -301,7 +303,8 @@ public partial class App : Application
             ShowNotification("WinMirroring: не всё запустилось", string.Join("; ", health.Failures.Select(f => $"{f.Name}: {f.Detail}")));
         }
 
-        if (!e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase))
+        // Quiet mode means tray-only; "--minimized" is the one-off form of the same thing for a normal start.
+        if (!_quiet && !e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase))
         {
             ShowHub();
         }
@@ -581,7 +584,10 @@ public partial class App : Application
         {
             menu.Items.Add(new MenuItem { Header = "Вернуть курсор", Command = new RelayCommand(() => ShowNotification("WinMirroring", vm.ReturnCursor())) });
             menu.Items.Add(new MenuItem { Header = "Вернуть окна на место", Command = new RelayCommand(() => ShowNotification("WinMirroring", vm.ReturnWindows())) });
-            menu.Items.Add(new MenuItem { Header = "Показать кнопку меню", Command = new RelayCommand(ShowFloatingMenu) });
+            if (!_quiet)
+            {
+                menu.Items.Add(new MenuItem { Header = "Показать кнопку меню", Command = new RelayCommand(ShowFloatingMenu) });
+            }
             menu.Items.Add(new Separator());
 
             var peers = vm.ReadyPeers;
@@ -727,6 +733,13 @@ public partial class App : Application
 
     private void ShowNotification(string title, string message)
     {
+        if (_quiet)
+        {
+            // Tray-only: the person at this device is not to be bothered. It is still worth a line in the log.
+            Log.Information("Notification held back (quiet mode): {Title} — {Message}", title, message);
+            return;
+        }
+
         try
         {
             _trayIcon?.ShowNotification(title, message);
@@ -799,9 +812,36 @@ public partial class App : Application
         };
 
         PositionFloatingMenu(node.Settings);
-        if (!node.Settings.MenuButtonHidden)
+        if (!node.Settings.MenuButtonHidden && !node.Settings.QuietMode)
         {
             _floatingMenu.Show();
+        }
+    }
+
+    /// <summary>
+    /// Turns tray-only on or off while the app runs. On: the floating button and the side panel go away (the
+    /// window stays, since the tray is how it is reached). Off: the floating button comes back unless it was hidden
+    /// on its own. The window shown at startup is settled only at startup.
+    /// </summary>
+    public void ApplyQuietMode(bool quiet)
+    {
+        _quiet = quiet;
+        if (quiet)
+        {
+            _controlPanel?.HidePanel();
+            HideWebPanel();
+            _floatingMenu?.Hide();
+            return;
+        }
+
+        if (_floatingMenu is not null && _services is not null)
+        {
+            var node = _services.GetRequiredService<MirroringNode>();
+            if (!node.Settings.MenuButtonHidden)
+            {
+                PositionFloatingMenu(node.Settings);
+                _floatingMenu.Show();
+            }
         }
     }
 

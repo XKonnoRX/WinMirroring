@@ -235,7 +235,7 @@ const sampleSettings = {
     ],
     addresses: ['192.168.1.191'],
   },
-  startup: { withWindows: true, autoUpdate: true },
+  startup: { withWindows: true, autoUpdate: true, quietMode: false },
   health: [
     { name: 'Общий ввод', ok: true, detail: 'хуки установлены' },
     { name: 'Второй монитор', ok: false, detail: 'не установлен драйвер' },

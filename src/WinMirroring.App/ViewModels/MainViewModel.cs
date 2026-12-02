@@ -67,6 +67,7 @@ public sealed partial class MainViewModel : ObservableObject
         DiscoveryPort = node.Settings.DiscoveryPort;
         TransportPort = node.Settings.TransportPort;
         StartWithWindows = AutostartRegistration.IsEnabled();
+        QuietMode = node.Settings.QuietMode;
         InputEnabled = node.Settings.Input.Enabled;
         EdgeResistance = node.Settings.Input.EdgeResistance;
         SmoothingEnabled = node.Settings.Input.SmoothingEnabled;
@@ -183,6 +184,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool StartWithWindows { get; set; }
+
+    /// <summary>Tray-only: nothing on the screen but the tray icon (see AppSettings.QuietMode).</summary>
+    [ObservableProperty]
+    public partial bool QuietMode { get; set; }
 
     [ObservableProperty]
     public partial string StatusText { get; set; } = string.Empty;
@@ -596,6 +601,18 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // ---- settings ------------------------------------------------------------------------------------------
+
+    partial void OnQuietModeChanged(bool value)
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        _node.Settings.QuietMode = value;
+        _node.SaveSettings();
+        (Application.Current as App)?.ApplyQuietMode(value);
+    }
 
     partial void OnStartWithWindowsChanged(bool value)
     {

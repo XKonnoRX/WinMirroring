@@ -30,7 +30,7 @@
 | `--vdd-install <package> [reportPath]` (`VirtualDisplaySetup.InstallArgument`) | то же: `VirtualDisplaySetup.Install(...)` |
 | `--exit` | открывает событие `Local\WinMirroring.App.Exit`, взводит его (работающая копия штатно закрывается) и выходит |
 | `--restarted` | ждать мьютекс до 20 с (старая копия ещё закрывается); без него ожидание 0 |
-| `--minimized` | не открывать главное окно после запуска (только трей и плавающая кнопка) |
+| `--minimized` | не открывать главное окно после запуска (только трей и плавающая кнопка). Разовая форма тихого режима: окно при запуске не открывается, но плавающая кнопка и уведомления остаются |
 
 Единственный экземпляр — именованный мьютекс `Local\WinMirroring.App.SingleInstance`; `AbandonedMutexException` считается владением. Не получили — `MessageBox` «WinMirroring уже запущен. Ищите значок в области уведомлений.» и `Shutdown()`.
 
@@ -58,7 +58,7 @@
 12. «Диагностика» — `DiagnosticsService.Start`.
 13. «Управление окнами администратора» — подписка на `ElevatedInjector.StateChanged` (обновляет здоровье, `MainViewModel.SetAdminControlState`, уведомление); если `ElevatedInjector.HelperPath is null` — «вспомогательная программа WinMirroring.InputHost.exe не входит в эту сборку»; если `Settings.Input.ElevatedInjector` — `EnableAsync()`.
 
-Дальше: `CreateTrayIcon()` → `CreateFloatingMenu(node)` → `DialogPairingUi.Notify = ShowNotification` → уведомление о сбоях → `ShowHub()` (если нет `--minimized`) → `StartUpdateChecks(node)`.
+`QuietMode` читается перед этим (`_quiet = node.Settings.QuietMode`). Дальше: `CreateTrayIcon()` → `CreateFloatingMenu(node)` → `DialogPairingUi.Notify = ShowNotification` → уведомление о сбоях → `ShowHub()` (если нет `--minimized`) → `StartUpdateChecks(node)`.
 
 **Ограничения и запасные пути.** Уведомления, возникшие до `CreateTrayIcon`, теряются (`_trayIcon?.ShowNotification`).
 
@@ -108,7 +108,7 @@
 | «Открыть WinMirroring» (полужирный) | `ShowMainWindow()`: главное окно плюс событие `hub.openSettings` — окно открывается на вкладке «Параметры»; без `wwwroot` — старое окно настроек |
 | «Вернуть курсор» | `MainViewModel.ReturnCursor()` → `InputSharingService.ReturnCursor()`; результат уведомлением |
 | «Вернуть окна на место» | `MainViewModel.ReturnWindows()` → `ScreenStreamingService.RestoreMovedWindows()` |
-| «Показать кнопку меню» | `ShowFloatingMenu()`: снимает `MenuButtonHidden`, показывает плавающую кнопку |
+| «Показать кнопку меню» | `ShowFloatingMenu()`: снимает `MenuButtonHidden`, показывает плавающую кнопку. В тихом режиме (`QuietMode`) этого пункта нет |
 | «Звук этого устройства» → «Автоматически: за вводом и просмотром» | `SendSoundTo(null)`; отметка = `SoundAutomatic` |
 | … → «Только здесь» | `KeepSoundHere()`; отметка = `SoundKeptHere` |
 | … → «Всегда на {имя}» (по одному на готовое устройство) | `SendSoundTo(id, name)`; отметка = `IsSoundSentTo(id)` |
@@ -130,9 +130,24 @@
 `ToggleControlPanel`: при наличии `wwwroot` — `WebWindow(bridge, "panel", panel: true) { KeepLoaded = true }`, `ShowDocked()` (ширина 360, правый край рабочей области, `Topmost`, без фокуса, исключена из захвата); иначе `ControlPanelWindow.Toggle(...)`.
 `ShowHub`: одно окно `WebWindow(bridge, "hub") { KeepLoaded = true }`; повторный вызов показывает и активирует его. `ShowButtonEditor`: одно окно `ButtonPresetsWindow`, `CurrentProgram` = `ForegroundProcess` активного (или первого) просмотра. `KeepFloatingOnTop` перевзводит `Topmost` кнопки после показа просмотра или панели.
 
-**Настройки.** `AppSettings.MenuButtonX`, `MenuButtonY` (−1 = угол по умолчанию), `MenuButtonHidden` (false).
+**Настройки.** `AppSettings.MenuButtonX`, `MenuButtonY` (−1 = угол по умолчанию), `MenuButtonHidden` (false). В тихом режиме (`AppSettings.QuietMode`) кнопка не показывается, даже если не скрыта.
 
 **Ограничения и запасные пути.** Положение и размер главного окна нигде не сохраняются (в этом коде — нет; в `Views` — не выяснено).
+
+### Тихий режим: только значок в трее (`QuietMode`)
+
+**Что делает.** `AppSettings.QuietMode` (с 1.0.83): приложение держится в трее и не кладёт на экран ничего — ни плавающую кнопку, ни боковую панель, ни окно при запуске, ни уведомления. Открыть главное окно (устройства и настройки) можно только значком в трее. Для устройства, которым управляют удалённо, чтобы человеку за ним ничего не мешало.
+
+**Как устроено.** `_quiet` читается из настроек в `OnStartup`. Пока включено:
+- главное окно при запуске не открывается (та же проверка, что у `--minimized`);
+- `CreateFloatingMenu` не показывает плавающую кнопку, даже если `MenuButtonHidden = false`;
+- в меню трея нет пункта «Показать кнопку меню»;
+- `ShowNotification` ничего не показывает — пишет строку в журнал (`Notification held back (quiet mode)`) и выходит.
+Пункт «Открыть WinMirroring» и левый щелчок по значку по-прежнему открывают окно. `App.ApplyQuietMode(bool)` включает и выключает режим на ходу (`MainViewModel.OnQuietModeChanged` после записи настройки): при включении прячет кнопку и боковую панель, при выключении возвращает кнопку, если она не скрыта отдельно; окно при запуске решается только при запуске.
+
+**Что режим не трогает.** Подтверждение сопряжения (модальное окно) и запрос UAC остаются — это рубежи безопасности, а не уведомления; устройство не начинает принимать новое сопряжение само. Предустановка сопряжения и прав при установке (MSI) снимает нужду в подтверждении на таком устройстве для уже заведённых.
+
+**Настройки.** `AppSettings.QuietMode` (false); ключ моста `startup.quietMode`; в UI «Параметры → Запуск».
 
 ### Окна React: WebWindow и UiBridge
 
@@ -405,6 +420,7 @@
 | `Interfaces[].IsSelected` | `network.interface` (id, `on`) | `SelectedInterfaceIds` (пусто = все) | по `applyNetwork` |
 | `ManualAddresses` | — (старое окно) | `ManualPeerAddresses` | по `applyNetwork` |
 | `StartWithWindows` | `startup.withWindows` | `StartWithWindows` (false) | реестр Run |
+| `QuietMode` | `startup.quietMode` | `QuietMode` (false) | `App.ApplyQuietMode` — прячет/возвращает кнопку и панель на ходу |
 | `AutoUpdate` | `startup.autoUpdate` | `AutoUpdate` (true) | — |
 | `InputEnabled` | `input.enabled` | `Input.Enabled` (true) | `InputSharingService.SetEnabled` |
 | `EdgeResistance` | `input.edgeResistance` | `Input.EdgeResistance` (8) | 1…500 |

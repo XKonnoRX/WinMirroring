@@ -522,6 +522,12 @@ export function Settings() {
                 checked={state.startup.withWindows}
                 onChange={(v) => void set('startup.withWindows', v)}
               />
+              <Toggle
+                label="Тихий режим: только значок в трее"
+                hint="Приложение не показывает ничего на экране — ни кнопку поверх окон, ни боковую панель, ни окно при запуске, ни уведомления. Открыть это окно с устройствами и настройками можно значком в трее. Для устройства, которым управляют удалённо."
+                checked={state.startup.quietMode}
+                onChange={(v) => void set('startup.quietMode', v)}
+              />
             </Section>
             <Section title="Обновления">
               <p className="note">{state.device.versionText}</p>

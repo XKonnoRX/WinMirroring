@@ -50,6 +50,14 @@ public sealed class AppSettings
 
     public bool MenuButtonHidden { get; set; }
 
+    /// <summary>
+    /// Tray-only: the app sits in the notification area and puts nothing else on the screen — no floating button,
+    /// no side panel, no window at startup. Only the tray icon opens the main window (devices and settings), and
+    /// informational notifications are held back. For a device looked after from afar, where the person at it
+    /// should not be bothered. Read by the app (see App.xaml.cs), not by the core.
+    /// </summary>
+    public bool QuietMode { get; set; }
+
     public InputSettings Input { get; set; } = new();
 
     public ClipboardSettings Clipboard { get; set; } = new();
