@@ -59,6 +59,25 @@ public sealed class ProvisioningTests : IDisposable
     }
 
     [Fact]
+    public void TheSeededPeerWaitsForTheAdminToTrustBackInsteadOfBeingForgotten()
+    {
+        // A seeded pairing is one-sided: the administrator device has never paired back (it cannot know this
+        // device's id before first run). The record must be marked AwaitingTheirTrust so that first contact with
+        // the live administrator — who does not yet know us — keeps the record (NotTheirsYet) rather than deleting
+        // it (Forgotten). The seed need not say so itself.
+        WriteProvision(new
+        {
+            pairedPeers = new[] { new { id = "admin", name = "Admin", fingerprint = "AA:BB" } },
+        });
+
+        var settings = new SettingsStore(_directory).Load();
+
+        var peer = settings.FindPairedById("admin");
+        Assert.NotNull(peer);
+        Assert.True(peer!.AwaitingTheirTrust);
+    }
+
+    [Fact]
     public void TheSeedNeverGivesTheDeviceSomeoneElsesIdentity()
     {
         // A whole settings.json copied from an admin device: its deviceId/thumbprint must be ignored.

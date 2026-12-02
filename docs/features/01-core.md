@@ -71,6 +71,7 @@
 **Как устроено.** `src/WinMirroring.Core/Settings/ProvisioningConfig.cs`; применяется в `SettingsStore.Load` после разбора `settings.json`.
 - Из seed читаются **только** три поля: `pairedPeers`, `quietMode`, `manualPeerAddresses`. Всё остальное (в том числе `deviceId`, `certificateThumbprint`) игнорируется десериализацией — поэтому безопасно давать как seed даже целиком снятый `settings.json` админ-устройства: чужую идентичность устройство не возьмёт, свои id и сертификат создаст сам.
 - `ProvisioningConfig.Apply(settings)` — **добавляюще и один раз**: сопряжённое устройство добавляется, только если его ещё нет по `id` (существующее сопряжение, его отпечаток, имя и права не трогаются); `manualPeerAddresses` объединяются; `quietMode` ставится, если отличается. Возвращает список применённого.
+- Добавленному по seed устройству принудительно ставится `PairedPeer.AwaitingTheirTrust = true` (независимо от того, что в seed). Сопряжение из seed всегда одностороннее: админ-устройство не знало id этого устройства до его первого запуска и ещё не доверилось в ответ. Без пометки первая же связь с **живым** админ-устройством, которое нас не знает, была бы прочитана как `Forgotten` и запись бы удалилась (см. «Разрыв сопряжения», правило `WhatUnpairedMeans`); с пометкой — `NotTheirsYet`, запись сохраняется. Пометка снимается сама на первой сессии `Ready`, когда админ подтвердит это устройство. Права в seed — это то, что **новое устройство разрешает админ-устройству** (например `Console` — админу можно открыть на новом устройстве консоль).
 - `SettingsStore`: `ProvisionPath` = `<каталог>\provision.json`, свойства `Provisioned` (`IReadOnlyList<string>?` — что применено) и `ProvisionError`. Порядок в `Load`:
   1. нет `provision.json` → ничего;
   2. не читается/не разбирается (`JsonException`) → переносится в `provision.json.invalid-ГГГГММДД-ЧЧммсс`, `ProvisionError` заполнен, устройство стартует как обычно;
@@ -81,8 +82,9 @@
 **Ограничения и запасные пути.**
 - Применяется ровно один раз (файл уходит в `*.applied-*`); чтобы перенастроить, нужен новый `provision.json`. Снятие сопряжения владельцем после этого seed обратно не вернёт.
 - Идентичность через seed задать нельзя намеренно — у каждого устройства своя.
+- Сопряжение остаётся односторонним (`AwaitingTheirTrust`), пока админ-устройство не доверится этому устройству в ответ: само по себе seed не делает связь взаимной (сессия не станет `Ready`, команды не пойдут). Админ подтверждает новое устройство один раз — при его подключении или по цепочке через общего знакомого (`PeerIntroductions`). После этого пометка снимается, и права из seed начинают действовать.
 
-**Тесты.** `ProvisioningTests` (`AFreshDeviceComesUpPairedWithRightsAndQuiet`, `TheSeedNeverGivesTheDeviceSomeoneElsesIdentity`, `TheSeedIsMovedAsideAndNotAppliedTwice`, `AnExistingPairingIsLeftAsItIs`, `ABrokenSeedIsSetAsideAndTheDeviceStillStarts`).
+**Тесты.** `ProvisioningTests` (`AFreshDeviceComesUpPairedWithRightsAndQuiet`, `TheSeededPeerWaitsForTheAdminToTrustBackInsteadOfBeingForgotten`, `TheSeedNeverGivesTheDeviceSomeoneElsesIdentity`, `TheSeedIsMovedAsideAndNotAppliedTwice`, `AnExistingPairingIsLeftAsItIs`, `ABrokenSeedIsSetAsideAndTheDeviceStillStarts`).
 
 ### Выбор сетевых интерфейсов
 

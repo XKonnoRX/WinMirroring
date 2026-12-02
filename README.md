@@ -50,7 +50,7 @@ Seed — это JSON, у которого берутся только `pairedPee
 }
 ```
 
-Приложение применяет seed один раз при первом старте и добавляюще: уже заведённое сопряжение он не перезаписывает. Собрать MSI вручную: `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish`, затем `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=X.Y.Z`. Подробности — в [09-shell-cli-release.md](docs/features/09-shell-cli-release.md), раздел «Установщик (MSI)».
+Приложение применяет seed один раз при первом старте и добавляюще: уже заведённое сопряжение он не перезаписывает. Сопряжение из seed одностороннее — новое устройство доверяет администратору, но связь станет рабочей только после того, как администратор один раз подтвердит это устройство (при его подключении или по цепочке через общего знакомого); до тех пор запись ждёт (`AwaitingTheirTrust`). Собрать MSI вручную: `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish`, затем `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=X.Y.Z`. Подробности — в [09-shell-cli-release.md](docs/features/09-shell-cli-release.md), раздел «Установщик (MSI)».
 
 ## Обновление
 

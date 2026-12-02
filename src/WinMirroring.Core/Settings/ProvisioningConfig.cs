@@ -39,6 +39,14 @@ public sealed class ProvisioningConfig
                 continue;
             }
 
+            // A seeded pairing is always one-sided: the administrator device cannot know this device's identity
+            // before its first run, so it has not paired back yet. Mark the record AwaitingTheirTrust, exactly as a
+            // device trusted on another's word is, so that the first contact with the (live) administrator — who does
+            // not yet know us — is read as NotTheirsYet and the record is kept, not Forgotten and deleted. The flag
+            // clears itself on the first Ready session, once the administrator confirms this device. See
+            // PeerSessionManager.ForgetIfTheyHaveForgottenUs and docs/features/01-core.md.
+            peer.AwaitingTheirTrust = true;
+
             settings.PairedPeers.Add(peer);
             done.Add($"paired with {(string.IsNullOrEmpty(peer.Name) ? peer.Id : peer.Name)}");
         }
