@@ -40,6 +40,10 @@ export type Device = {
   introducedBy: string | null
   /** Not connected now, and known well enough to be woken over the local network (its adapter's address was seen). */
   canWake: boolean
+  /** Which way the device is reached now ("локальная сеть", "Tailscale"...); null when it is not on the network. */
+  route: string | null
+  /** Other addresses the device answers at now, each with what it is. */
+  alsoAt: string[]
 }
 
 /** One square of the old grid. A cell without a monitor stands for the whole device. */

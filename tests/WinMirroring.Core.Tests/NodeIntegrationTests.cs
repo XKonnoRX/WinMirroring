@@ -605,6 +605,167 @@ public sealed class NodeIntegrationTests : IAsyncLifetime
             ct);
     }
 
+    // ---- one device, several addresses -------------------------------------------------------------------------
+
+    /// <summary>A beacon as discovery would hand it over, made by hand so that the test says where the device "is".</summary>
+    private static Discovery.DiscoveredPeer Seen(MirroringNode device, string address) => new(
+        device.Identity.Id,
+        device.Settings.DeviceName,
+        device.Identity.Fingerprint,
+        new IPEndPoint(IPAddress.Parse(address), device.Settings.TransportPort),
+        new IPEndPoint(IPAddress.Parse(address), 9), // nothing listens there: the test is the only one announcing
+        DateTimeOffset.UtcNow);
+
+    /// <summary>Two nodes that know nothing of each other's whereabouts, in the order (the one that connects, the other).</summary>
+    private (MirroringNode Connects, MirroringNode Other) TwoStrangers(string name)
+    {
+        var one = CreateNode(name + "A", FreeUdpPort(), FreeTcpPort(), []);
+        var other = CreateNode(name + "B", FreeUdpPort(), FreeTcpPort(), []);
+        return string.CompareOrdinal(one.Identity.Id, other.Identity.Id) < 0 ? (one, other) : (other, one);
+    }
+
+    private static void TrustEachOther(MirroringNode a, MirroringNode b, string[]? whereBWas = null)
+    {
+        // A discovery port nothing listens on: the addresses are only to be remembered, not to be probed for real.
+        Assert.True(a.Sessions.Trust(b.Identity.Id, b.Settings.DeviceName, b.Identity.Fingerprint, b.Settings.TransportPort, 9, whereBWas));
+        Assert.True(b.Sessions.Trust(a.Identity.Id, a.Settings.DeviceName, a.Identity.Fingerprint, a.Settings.TransportPort, 9));
+    }
+
+    /// <summary>
+    /// A device that answers at two addresses is connected to by the better one, and if that one turns out not to
+    /// take connections, by the next — in the same go, not five seconds and a beacon later.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceIsConnectedToByItsBestAddressAndByTheNextWhenThatOneDoesNotAnswer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b) = TwoStrangers("Ways");
+        await a.StartAsync();
+        await b.StartAsync();
+
+        // B listens on 127.0.0.1 only. 127.0.0.2 plays its address on the local network, where nothing answers.
+        a.Sessions.PathKindOf = address => address.Equals(IPAddress.Parse("127.0.0.2")) ? PathKind.Local : PathKind.Vpn;
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.2"));
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+        Assert.True(a.Peers.TryGet(b.Identity.Id, out var before));
+        Assert.Equal("127.0.0.2", before.TransportEndPoint!.Address.ToString()); // one device; the local address is where it "is"
+        Assert.Equal(2, before.Paths.Count);
+
+        TrustEachOther(a, b);
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+
+        await WaitUntilAsync(() => IsReady(a, b) && IsReady(b, a), TimeSpan.FromSeconds(30), "the second address was never tried", ct);
+        Assert.True(a.Sessions.TryGetSession(b.Identity.Id, out var session));
+        Assert.Equal(IPAddress.Loopback, session.RemoteEndPoint.Address);
+    }
+
+    /// <summary>
+    /// Heard from only through a VPN, a device that has been a neighbour is not connected to at once: its beacon
+    /// on the local network is given a moment to arrive, or the session would be put in the tunnel and stay there.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceThatHasBeenANeighbourIsGivenAMomentToBeOneAgainBeforeTheTunnelIsUsed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b) = TwoStrangers("Grace");
+        await a.StartAsync();
+        await b.StartAsync();
+
+        a.Sessions.PathKindOf = address => address.Equals(IPAddress.Parse("127.0.0.2")) ? PathKind.Local : PathKind.Vpn;
+        a.Sessions.LocalPathGrace = TimeSpan.FromSeconds(2);
+        TrustEachOther(a, b, whereBWas: ["127.0.0.2"]);
+
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+        await Task.Delay(700, ct);
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+        await Task.Delay(300, ct);
+        Assert.False(a.Sessions.TryGetSession(b.Identity.Id, out _), "connected through the tunnel without waiting");
+
+        // The local beacon never comes: after the moment given, the tunnel it is.
+        await WaitUntilAsync(
+            () =>
+            {
+                a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+                return IsReady(a, b) && IsReady(b, a);
+            },
+            TimeSpan.FromSeconds(15),
+            "never connected through the only way there was",
+            ct);
+    }
+
+    [Fact]
+    public async Task ADeviceThatWasNeverANeighbourIsConnectedToThroughTheTunnelAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b) = TwoStrangers("NoGrace");
+        await a.StartAsync();
+        await b.StartAsync();
+
+        a.Sessions.PathKindOf = _ => PathKind.Vpn;
+        a.Sessions.LocalPathGrace = TimeSpan.FromMinutes(1);
+        TrustEachOther(a, b);
+
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+        await WaitUntilAsync(() => IsReady(a, b) && IsReady(b, a), TimeSpan.FromSeconds(10), "waited for a local network the device was never on", ct);
+    }
+
+    /// <summary>
+    /// The tablet brought home: its session came with it in the tunnel, and its beacons now arrive on the local
+    /// network too. Once that has lasted and the session carries nothing, the session is moved — and stays moved.
+    /// Needs a second address on this machine for the device to answer at; any adapter's will do.
+    /// </summary>
+    [Fact]
+    public async Task AnIdleSessionInATunnelIsMovedToTheLocalNetworkWhenTheDeviceIsThereToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var adapter = NetworkInterfaceCatalog.Enumerate().FirstOrDefault(i => !i.Subnet.IsPointToPoint && !i.IsVpnLike)
+            ?? NetworkInterfaceCatalog.Enumerate().FirstOrDefault();
+        Assert.SkipWhen(adapter is null, "This machine has no address but loopback.");
+
+        var (a, b) = TwoStrangers("Move");
+        b.Settings.SelectedInterfaceIds.Add(adapter!.Id);
+        await a.StartAsync();
+        await b.StartAsync();
+
+        // Loopback plays the tunnel, the adapter's own address the local network.
+        a.Sessions.PathKindOf = address => IPAddress.IsLoopback(address) ? PathKind.Vpn : PathKind.Local;
+        a.Sessions.BetterPathSteadyFor = TimeSpan.FromMilliseconds(600);
+        a.Sessions.MoveWhenIdleFor = TimeSpan.FromMilliseconds(900);
+        TrustEachOther(a, b);
+
+        a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+        await WaitUntilAsync(() => IsReady(a, b) && IsReady(b, a), TimeSpan.FromSeconds(10), "no session through the tunnel", ct);
+        Assert.True(a.Sessions.TryGetSession(b.Identity.Id, out var inTheTunnel));
+        Assert.Equal(IPAddress.Loopback, inTheTunnel.RemoteEndPoint.Address);
+
+        var local = adapter.Address.ToString();
+        await WaitUntilAsync(
+            () =>
+            {
+                a.Sessions.OnPeerSeen(Seen(b, local));
+                a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+                return a.Sessions.TryGetSession(b.Identity.Id, out var now)
+                    && now.State == SessionState.Ready
+                    && now.RemoteEndPoint.Address.Equals(adapter.Address)
+                    && IsReady(b, a);
+            },
+            TimeSpan.FromSeconds(20),
+            "the session stayed in the tunnel",
+            ct);
+
+        // And it is where it is shown to be, and does not go back for the tunnel's beacons.
+        Assert.True(a.Peers.TryGet(b.Identity.Id, out var shown));
+        Assert.Equal(local, shown.TransportEndPoint!.Address.ToString());
+        for (var i = 0; i < 15; i++)
+        {
+            a.Sessions.OnPeerSeen(Seen(b, "127.0.0.1"));
+            await Task.Delay(100, ct);
+        }
+
+        Assert.True(a.Sessions.TryGetSession(b.Identity.Id, out var after));
+        Assert.Equal(adapter.Address, after.RemoteEndPoint.Address);
+    }
+
     private static string NewDirectory() => Path.Combine(Path.GetTempPath(), "WinMirroring.Tests", Guid.NewGuid().ToString("N"));
 
     private MirroringNode CreateNode(

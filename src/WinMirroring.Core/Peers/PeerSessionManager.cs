@@ -20,6 +20,26 @@ public sealed class PeerSessionManager : IAsyncDisposable
     private static readonly TimeSpan InitiatorFallbackDelay = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// How long a device that has so far been heard from only through a VPN, and that is known to have been on a
+    /// local network this machine is on, is given for its local beacon to arrive before it is connected to through
+    /// the VPN after all. A little over one beacon: the two leave together, and a broadcast on Wi-Fi is the one
+    /// that gets lost.
+    /// </summary>
+    internal TimeSpan LocalPathGrace { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long a better way to a connected device has to have been there, without a gap, before the session is moved onto it.</summary>
+    internal TimeSpan BetterPathSteadyFor { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>...and how long the session has to have carried nothing: moving it is closing it and opening it again.</summary>
+    internal TimeSpan MoveWhenIdleFor { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>...and how long after one try the next is left: a better way that cannot be connected over is not tried every beacon.</summary>
+    internal TimeSpan MoveInterval { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>A way through a VPN to a device with no session is asked again every beacon for this long after it last answered, so the device stays in sight.</summary>
+    private static readonly TimeSpan KeepAskingFor = TimeSpan.FromSeconds(60);
+
+    /// <summary>
     /// How often the list of devices is looked over for ones that have stopped announcing themselves. A quarter of
     /// the silence that counts, so a device is said to be off the network within ten seconds of its last beacon.
     /// </summary>
@@ -36,6 +56,8 @@ public sealed class PeerSessionManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastAttempt = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _waitingSince = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _connecting = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _heldSince = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMove = new(StringComparer.Ordinal);
     private readonly object _sessionsGate = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly Timer _silentPeers;
@@ -86,6 +108,12 @@ public sealed class PeerSessionManager : IAsyncDisposable
     }
 
     public IReadOnlyCollection<PeerSession> Sessions => _sessions.Values.ToList();
+
+    /// <summary>
+    /// What lies between this machine and an address (see <see cref="Network.PathKind"/>). Given by the node, which
+    /// knows the adapters; on its own this takes every address for a neighbour.
+    /// </summary>
+    public Func<IPAddress, Network.PathKind> PathKindOf { get; set; } = static _ => Network.PathKind.Local;
 
     public event Action<PeerSession>? SessionReady;
 
@@ -152,8 +180,36 @@ public sealed class PeerSessionManager : IAsyncDisposable
             }
         }
 
+        // And every device, paired or not, that has lately answered from somewhere a broadcast does not reach: it
+        // was found by asking, and stays in sight only for as long as it goes on being asked.
+        var now = DateTimeOffset.UtcNow;
+        foreach (var info in _directory.Snapshot())
+        {
+            if (info.HasSession)
+            {
+                continue;
+            }
+
+            foreach (var path in info.Paths)
+            {
+                if (path.Kind != Network.PathKind.Local && now - path.LastSeen <= KeepAskingFor && !result.Contains(path.Discovery))
+                {
+                    result.Add(path.Discovery);
+                }
+            }
+        }
+
         return result;
     }
+
+    /// <summary>
+    /// Addresses where a device might be that nothing here knows of: the other Windows machines of the Tailscale
+    /// network. Asked seldom (see DiscoveryService.OccasionalPeers); one that answers is then on the list above.
+    /// </summary>
+    public IReadOnlyCollection<IPEndPoint> PossibleDiscoveryEndPoints() =>
+        _settings.FindPeersOnTailscale
+            ? Network.TailscalePeers.OtherWindowsMachines().Select(ip => new IPEndPoint(ip, _settings.DiscoveryPort)).ToList()
+            : [];
 
     public bool IsRememberedAddress(IPAddress address)
     {
@@ -195,15 +251,26 @@ public sealed class PeerSessionManager : IAsyncDisposable
     public void OnPeerSeen(DiscoveredPeer peer)
     {
         var paired = _settings.FindPairedById(peer.Id);
-        var hasSession = TryGetSession(peer.Id, out _);
+        var hasSession = TryGetSession(peer.Id, out var session);
+        var kind = PathKindOf(peer.TransportEndPoint.Address);
 
+        // The device is one entry however many ways it answers; each beacon says only that one of them is there.
+        IReadOnlyList<PeerPath> ways = [];
         _directory.Update(peer.Id, info =>
         {
             info.Name = peer.Name;
             info.Fingerprint = string.IsNullOrEmpty(info.Fingerprint) || !hasSession ? peer.Fingerprint : info.Fingerprint;
             info.IsPaired = paired is not null;
-            info.TransportEndPoint = peer.TransportEndPoint;
-            info.DiscoveryEndPoint = peer.DiscoveryEndPoint;
+            info.SeenAt(peer.TransportEndPoint, peer.DiscoveryEndPoint, kind, peer.SeenAt);
+            ways = info.FreshPaths(peer.SeenAt);
+            if (!hasSession && ways.Count > 0)
+            {
+                // With a session, where the device is is where the session runs; a beacon from another of its
+                // addresses does not move it.
+                info.TransportEndPoint = ways[0].Transport;
+                info.DiscoveryEndPoint = ways[0].Discovery;
+            }
+
             info.LastSeen = peer.SeenAt;
             if (!info.HasSession && info.State != PeerState.Connecting)
             {
@@ -211,9 +278,15 @@ public sealed class PeerSessionManager : IAsyncDisposable
             }
         });
 
+        if (hasSession && paired is not null)
+        {
+            ConsiderBetterPath(session, ways, paired.Fingerprint);
+        }
+
         if (paired is null || hasSession || _connecting.ContainsKey(peer.Id))
         {
             _waitingSince.TryRemove(peer.Id, out _);
+            _heldSince.TryRemove(peer.Id, out _);
             return;
         }
 
@@ -235,8 +308,108 @@ public sealed class PeerSessionManager : IAsyncDisposable
             return;
         }
 
+        if (ways.Count == 0)
+        {
+            return;
+        }
+
+        // Heard from only through a VPN so far, and it has been on a local network this machine is on: its beacon
+        // there is most likely a moment away. Connecting now would put the session in the tunnel and leave it
+        // there, so that beacon is given a little time first.
+        if (ways[0].Kind != Network.PathKind.Local && HasBeenANeighbour(paired))
+        {
+            var since = _heldSince.GetOrAdd(peer.Id, now);
+            if (now - since < LocalPathGrace)
+            {
+                return;
+            }
+        }
+
+        _heldSince.TryRemove(peer.Id, out _);
         _lastAttempt[peer.Id] = now;
-        _ = ConnectInBackgroundAsync(peer.Id, peer.TransportEndPoint, paired.Fingerprint);
+        _ = ConnectInBackgroundAsync(peer.Id, ways.Select(w => w.Transport).ToList(), paired.Fingerprint);
+    }
+
+    /// <summary>Whether any address this device was last connected at is on a local network this machine is on now.</summary>
+    private bool HasBeenANeighbour(PairedPeer paired)
+    {
+        foreach (var text in paired.LastKnownAddresses)
+        {
+            if (IPAddress.TryParse(text, out var address) && PathKindOf(address) == Network.PathKind.Local)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// A session that runs through a VPN while the device is also there on the local network is moved onto the
+    /// local network — which is the case of a tablet brought home: its session came with it in the tunnel, the
+    /// tunnel's address being the same everywhere, and nothing would ever have taken it out.
+    ///
+    /// Moving is closing and opening, so it is done sparingly: by one side only (the one that would connect
+    /// anyway), when the better way has been there steadily, when the session has carried nothing for a while,
+    /// after making sure the device takes connections that way, and not again for some minutes whatever came of it.
+    /// </summary>
+    private void ConsiderBetterPath(PeerSession session, IReadOnlyList<PeerPath> ways, string expectedFingerprint)
+    {
+        if (session.State != SessionState.Ready
+            || string.CompareOrdinal(_identity.Id, session.PeerId) >= 0
+            || session.IdleFor < MoveWhenIdleFor)
+        {
+            return;
+        }
+
+        var over = Plain(session.RemoteEndPoint.Address);
+        var current = PathKindOf(over);
+        var now = DateTimeOffset.UtcNow;
+        var better = ways.FirstOrDefault(w => w.Kind < current && !w.Transport.Address.Equals(over) && now - w.FirstSeen >= BetterPathSteadyFor);
+        if (better is null
+            || (_lastMove.TryGetValue(session.PeerId, out var last) && now - last < MoveInterval)
+            || _connecting.ContainsKey(session.PeerId))
+        {
+            return;
+        }
+
+        _lastMove[session.PeerId] = now;
+        var others = ways.Where(w => !ReferenceEquals(w, better)).Select(w => w.Transport);
+        _ = MoveAsync(session, better, [better.Transport, new IPEndPoint(over, session.PeerTransportPort), .. others], expectedFingerprint);
+    }
+
+    private static IPAddress Plain(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
+    private async Task MoveAsync(PeerSession session, PeerPath better, IReadOnlyList<IPEndPoint> endPoints, string expectedFingerprint)
+    {
+        try
+        {
+            // Hearing its beacon there does not say it takes connections there (a firewall that treats the two
+            // networks differently). The session it has is not given up for a way that has not been tried.
+            using (var knock = new TcpClient(AddressFamily.InterNetwork))
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                await knock.ConnectAsync(better.Transport, timeout.Token).ConfigureAwait(false);
+            }
+
+            if (session.State != SessionState.Ready || session.IdleFor < MoveWhenIdleFor)
+            {
+                return;
+            }
+
+            _logger.LogInformation(
+                "{Peer} is connected through {Old} and is also on {New} ({Kind}); the session is idle, so it is moved there",
+                session.PeerName, session.RemoteEndPoint.Address, better.Transport.Address, better.Kind);
+            await session.CloseAsync("moving to a better path").ConfigureAwait(false);
+            await ConnectInBackgroundAsync(session.PeerId, endPoints.Distinct().ToList(), expectedFingerprint).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SocketException or OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            _logger.LogInformation(
+                "{Peer} is heard at {New} but does not take a connection there ({Message}); its session stays where it is",
+                session.PeerName, better.Transport, ex.Message);
+        }
     }
 
     private bool ShouldInitiate(string peerId)
@@ -252,7 +425,11 @@ public sealed class PeerSessionManager : IAsyncDisposable
         return DateTimeOffset.UtcNow - since > InitiatorFallbackDelay;
     }
 
-    private async Task ConnectInBackgroundAsync(string peerId, IPEndPoint endPoint, string expectedFingerprint)
+    /// <summary>
+    /// Connects to the device by the first of <paramref name="endPoints"/> that works: they are its addresses in
+    /// the order they are preferred, and one that does not answer is no reason not to try the next.
+    /// </summary>
+    private async Task ConnectInBackgroundAsync(string peerId, IReadOnlyList<IPEndPoint> endPoints, string expectedFingerprint)
     {
         if (!_connecting.TryAdd(peerId, 0))
         {
@@ -262,19 +439,32 @@ public sealed class PeerSessionManager : IAsyncDisposable
         try
         {
             _directory.Update(peerId, info => info.State = PeerState.Connecting);
-            await ConnectAsync(peerId, endPoint, expectedFingerprint, _cts.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogInformation("Connecting to {Peer} at {EndPoint} failed: {Message}", peerId, endPoint, ex.Message);
+            Exception? failure = null;
+            foreach (var endPoint in endPoints)
+            {
+                try
+                {
+                    await ConnectAsync(peerId, endPoint, expectedFingerprint, _cts.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !_cts.IsCancellationRequested)
+                {
+                    failure = ex;
+                    _logger.LogInformation("Connecting to {Peer} at {EndPoint} failed: {Message}", peerId, endPoint, ex.Message);
+                }
+            }
+
             _directory.Update(peerId, info =>
             {
-                info.LastError = ex.Message;
+                info.LastError = failure?.Message;
                 if (!info.HasSession)
                 {
                     info.State = PeerState.Discovered;
                 }
             });
+        }
+        catch (OperationCanceledException)
+        {
         }
         finally
         {
@@ -363,6 +553,7 @@ public sealed class PeerSessionManager : IAsyncDisposable
         session.Closed += OnSessionClosed;
         session.Start();
         _waitingSince.TryRemove(session.PeerId, out _);
+        _heldSince.TryRemove(session.PeerId, out _);
 
         _directory.Update(session.PeerId, info =>
         {

@@ -169,6 +169,20 @@ export function Inspector({
                 <dd>{device.version ?? 'неизвестна'}</dd>
                 <dt>Адрес</dt>
                 <dd>{device.address || '—'}</dd>
+                {/* One device can answer on the local network and through a VPN at once: which of the two the
+                    connection runs over, and where else the device is. */}
+                {device.route && (
+                  <>
+                    <dt>Связь</dt>
+                    <dd>{device.route}</dd>
+                  </>
+                )}
+                {device.alsoAt.length > 0 && (
+                  <>
+                    <dt>Ещё отвечает</dt>
+                    <dd>{device.alsoAt.map((a) => <div key={a}>{a}</div>)}</dd>
+                  </>
+                )}
                 <dt>Отпечаток</dt>
                 <dd className="mono">{device.fingerprint || '—'}</dd>
               </dl>

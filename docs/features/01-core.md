@@ -72,11 +72,13 @@
 - `src/WinMirroring.Core/Network/NetworkInterfaceCatalog.cs`: `Enumerate(includeLoopback)` — адаптеры в состоянии `Up`, по одной записи на каждый IPv4-адрес, кроме 169.254.x.x; loopback только по запросу. `IsVpnLike` = тип `Tunnel`/`Ppp` либо имя/описание подходит под `wireguard|tailscale|zerotier|openvpn|hamachi|radmin|\btap\b|\btun\b|vpn` (используется интерфейсом приложения для пометки «VPN/туннель»).
 - `src/WinMirroring.Core/Network/NetworkInterfaceInfo.cs`: `Id, Name, Description, Address, Subnet, Type, IsLoopback, IsVpnLike`.
 - `src/WinMirroring.Core/Network/NetworkSelection.cs`: `Resolve(selectedIds, includeLoopback)` → `AllInterfaces`, `SelectedInterfaces`, `BindAddresses`; `IsInSelectedSubnet(address)` (loopback проходит, если включён).
+- С 1.0.82 источник принимается по `NetworkSelection.IsSourceAllowed(address)` = `IsInSelectedSubnet` или `IsBeyondSelectedTunnel`. Второе — для интерфейсов без подсети: у Tailscale адрес /32, «в его подсети» не бывает никого, и всё приходящее из tailnet раньше отбрасывалось, если эта машина сама не зондировала тот адрес. `IsBeyondSelectedTunnel` спрашивает таблицу маршрутов (`RouteTo`: UDP-сокет «соединяется» с адресом, ничего не отправляя, и получает локальный адрес, с которого ушёл бы пакет; ответ помнится 30 с на адрес) и принимает источник, если пакет к нему ушёл бы через выбранный интерфейс, который VPN-подобный или точка-точка, и адрес источника частный (`IsPrivate`: 10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10). Частный — потому что VPN, забирающий весь трафик, маршрутизирует через себя весь Интернет.
+- `KindOf(address)` → `PathKind` (`src/WinMirroring.Core/Network/PathKind.cs`): `Local` — loopback или адрес в подсети не-VPN-адаптера этой машины (любого, не только выбранного); `Vpn` — адрес в подсети VPN-адаптера либо маршрут к нему идёт через VPN-подобный или /31–/32 интерфейс; `Routed` — всё остальное (через маршрутизатор). Порядок значений — порядок предпочтения.
 - `src/WinMirroring.Core/Network/IPv4Subnet.cs`: CIDR-арифметика (`Network`, `Broadcast`, `Contains`, `PrefixFromMask`), `IsPointToPoint` для /31 и /32 (у VPN-туннелей нет broadcast).
 
 **Настройки.** `AppSettings.SelectedInterfaceIds` (по умолчанию пусто = все).
 
-**Тесты.** `IPv4SubnetTests` (`ComputesNetworkAndBroadcast`, `ContainsOnlyAddressesInsideTheNetwork`, `PointToPointHasNoBroadcast`, `PrefixFromMask`).
+**Тесты.** `IPv4SubnetTests` (`ComputesNetworkAndBroadcast`, `ContainsOnlyAddressesInsideTheNetwork`, `PointToPointHasNoBroadcast`, `PrefixFromMask`); `PeerPathTests` (`SomebodyOnTheTailnetIsListenedToWhenTailscaleIsSelected`, `WithTailscaleNotSelectedTheTailnetIsStillNobody`, `WhatComesThroughARouterOrFromTheInternetIsNotBeyondATunnel`, `APrivateAddressIsOneOfTheRangesNobodyOnTheInternetHas`, `WhatLiesBetweenHereAndAnAddress`, `TheRoutingTableIsAskedOncePerAddressNotOncePerBeacon`; по запросу `WhatThisMachinesRoutingTableSays` с `WM_ROUTE_PROBE` — на ПК разработки адрес tailnet «уходит через Tailscale (100.64.140.15/32), Vpn, принимается», сосед по кабелю — `Local`, частный адрес за маршрутизатором — `Routed`, не принимается).
 
 ### Слежение за сменой сети
 
@@ -120,10 +122,13 @@
 - Каждый цикл объявления `DiscoveryService.CollectProbeTargetsAsync` собирает цели: ручные адреса (имена резолвятся только в IPv4, тайм-аут 3 с, кэш 60 с при успехе и 15 с при неудаче) плюс `PeerSessionManager.RememberedDiscoveryEndPoints()`. Каждой цели уходит маяк с `isProbe = true` с сокета приёма; адрес запоминается в `_probedAddresses`, после чего ответы с него принимаются и вне выбранных подсетей.
 - Получатель зонда отвечает обычным маяком unicast на `адрес отправителя : discoveryPort из маяка`.
 - Запомненные адреса: `PairedPeer.LastKnownAddresses` (до 5, новые первыми, `RememberAddress`), записываются при сопряжении и каждый раз, когда сессия становится `Ready`. Зондируются только пока с устройством нет сессии.
+- С 1.0.82 в тот же список входят адреса обнаружения любого устройства без сессии (сопряжённого или нет), которое за последние 60 с (`KeepAskingFor`) отвечало не из локальной сети (`PeerPath.Kind != Local`): такое устройство найдено вопросом и остаётся на виду, только пока его продолжают спрашивать.
+- Редкие цели (`DiscoveryService.OccasionalPeers` ← `PeerSessionManager.PossibleDiscoveryEndPoints`): адреса, где устройство только может быть, — прочие Windows-машины сети Tailscale (см. ниже). Зондируются раз в 15 с (на батарее 45 с), порт — собственный `DiscoveryPort`.
+- С 1.0.82 зонд, пришедший из-за выбранного туннеля, принимается и получает ответ (`NetworkSelection.IsSourceAllowed`, см. «Выбор сетевых интерфейсов»). До этого адрес, добавленный вручную на одной стороне, ничего не давал: вторая сторона отбрасывала зонд как пришедший «вне выбранных подсетей», и устройства в tailnet видели друг друга, только если адрес был введён на обеих.
 
 **Настройки.** `AppSettings.ManualPeerAddresses` (пусто), `PairedPeer.LastKnownAddresses`, `PairedPeer.DiscoveryPort`.
 
-**Ограничения и запасные пути.** `_probedAddresses` только растёт до перезапуска сети. Адрес не из выбранных подсетей допускается к TCP-слушателю, если он зондировался или запомнен (`MirroringNode.IsSourceAllowed`).
+**Ограничения и запасные пути.** `_probedAddresses` только растёт до перезапуска сети. Адрес не из выбранных подсетей допускается к TCP-слушателю, если он за выбранным туннелем, зондировался или запомнен (`MirroringNode.IsSourceAllowed`). Устройство со старой версией (до 1.0.82) на зонд из tailnet по-прежнему не отвечает, пока само не знает адрес спрашивающего.
 
 **Тесты.** `PairingCryptoTests.ManualAddressParses`, `PairingCryptoTests.ManualAddressRejectsInvalid`; все `NodeIntegrationTests` работают через ручные адреса на loopback.
 
@@ -147,15 +152,15 @@
 
 ### Сопряжённые устройства в сети Tailscale
 
-**Что делает.** Если на машине стоит Tailscale, сопряжённые устройства ищутся и в его сети — по имени, без ввода адреса. Зонды уходят только машинам, которые называются как уже сопряжённое устройство; остальные машины сети не трогаются.
+**Что делает.** Если на машине стоит Tailscale, устройства ищутся и в его сети, без ввода адреса. Машины, которые называются как уже сопряжённое устройство, спрашиваются каждый цикл объявления; с 1.0.82 остальные Windows-машины сети, которые сейчас в ней, — раз в 15 с, чтобы находились и ещё не сопряжённые устройства (иначе в tailnet их не найти вовсе: broadcast туда не ходит, а имени, по которому искать, у несопряжённого нет).
 
-**Как устроено.** `src/WinMirroring.Core/Network/TailscalePeers.cs` (статический, общий на процесс). `AddressesOf(names)` никогда не ждёт: отдаёт прошлое чтение и, если ему больше 30 с (`KeptFor`), запускает новое в фоне — `%ProgramFiles%\Tailscale\tailscale.exe status --json`, ожидание до 3 с (`AnswerWithin`), затем процесс убивается. `Parse` берёт из объекта `Peer` поля `HostName`, первый IPv4 из `TailscaleIPs`, `Online`. `Pick` — машины в сети с именем из списка, без учёта регистра. Вызывается из `PeerSessionManager.RememberedDiscoveryEndPoints` с `PairedPeer.Name`, порт — `PairedPeer.DiscoveryPort`.
+**Как устроено.** `src/WinMirroring.Core/Network/TailscalePeers.cs` (статический, общий на процесс). `AddressesOf(names)` никогда не ждёт: отдаёт прошлое чтение и, если ему больше 30 с (`KeptFor`), запускает новое в фоне — `%ProgramFiles%\Tailscale\tailscale.exe status --json`, ожидание до 3 с (`AnswerWithin`), затем процесс убивается. `Parse` берёт из объекта `Peer` поля `HostName`, `DNSName` (первая метка — имя машины в tailnet, которое владелец может сменить), `OS`, первый IPv4 из `TailscaleIPs`, `Online`. `Pick` — машины в сети, у которых имя компьютера или имя в tailnet есть в списке, без учёта регистра. Вызывается из `PeerSessionManager.RememberedDiscoveryEndPoints` с `PairedPeer.Name`, порт — `PairedPeer.DiscoveryPort`. `OtherWindowsMachines()` / `WindowsMachines(machines)` — все машины с `Online` и `OS = windows`; вызывается из `PeerSessionManager.PossibleDiscoveryEndPoints`. Ответившая машина дальше спрашивается каждый цикл (см. «Обнаружение через VPN»).
 
 **Настройки.** `AppSettings.FindPeersOnTailscale` (true).
 
-**Ограничения и запасные пути.** Сравнивается имя машины в Tailscale с именем устройства в WinMirroring: совпадают, пока устройство не переименовано (по умолчанию имя — `Environment.MachineName`). Первое обращение после старта всегда пустое. Нет Tailscale — пустой список. `InterfacePin` такие соединения не привязывает (/32). По `docs/ARCHITECTURE.md` между реальными устройствами не проверено.
+**Ограничения и запасные пути.** По имени сопряжённое устройство находится, пока его имя в WinMirroring совпадает с именем компьютера или с именем машины в tailnet (до 1.0.82 — только с именем компьютера: в сети владельца машина `nexus` — это компьютер `DESKTOP-NUT4COA`); иначе оно находится редким опросом, в пределах 15 с. Редкий опрос — одна датаграмма с именем и отпечатком этого устройства каждой Windows-машине tailnet, включая чужие (общие, с тегами); отвечает только та, где запущен WinMirroring 1.0.82 или новее с выбранным интерфейсом Tailscale. Всё вместе выключается `FindPeersOnTailscale = false`. Первое обращение после старта всегда пустое. Нет Tailscale — пустой список. `InterfacePin` такие соединения не привязывает (/32). **Не проверено между реальными устройствами:** на ПК разработки проверено чтение списка машин и маршрут к адресу tailnet; ответа от второго устройства с 1.0.82 в tailnet не было — такого устройства под рукой нет.
 
-**Тесты.** `TailscalePeerTests` (`TheListIsReadAsTailscaleWritesIt`, `OnlyAMachineWithAPairedDevicesNameIsEverPicked`, `AMachineThatIsOfflineIsNotAsked`, `WhatIsNotAListIsNoMachines`).
+**Тесты.** `TailscalePeerTests` (`TheListIsReadAsTailscaleWritesIt`, `OnlyAMachineWithAPairedDevicesNameIsEverPicked`, `AMachineThatIsOfflineIsNotAsked`, `AMachineIsKnownByTheNameItGoesByOnTheTailnetAsWell`, `EveryWindowsMachineThatIsOnlineMayHoldADevice`, `WhatIsNotAListIsNoMachines`).
 
 ### Транспорт: TCP + TLS (`PeerListener`, `PeerConnection`)
 
@@ -267,13 +272,20 @@
 
 - Таймер `_silentPeers` (раз в `PeerExpiry / 4` = 2 с, живёт от конструктора до `DisposeAsync`) вызывает `PeerDirectory.ExpireUnseen(now, PeerExpiry)`: устройство в состоянии `Discovered`, от которого 8 с нет маяков, становится `Offline`. Исключения подписчиков `PeerDirectory.Changed` при этом ловятся и пишутся в журнал (вызов идёт с потока таймера).
 
-**Ограничения и запасные пути.** Переподключение запускается только приходом маяка (широковещательного или ответа на зонд); собственного таймера повторов нет. При закрытии сессии устройство становится `Discovered`, если маяк был не старше `PeerExpiry` (8 с), иначе `Offline`; оставшись `Discovered` без новых маяков, оно станет `Offline` при ближайшем просмотре. Устройство на батарее шлёт маяк раз в 4 с, так что двух потерянных подряд маяков достаточно, чтобы оно на время показалось «не в сети». `_waitingSince` (начало ожидания для `InitiatorFallbackDelay`) при этом не сбрасывается.
+**Одно устройство, несколько адресов (с 1.0.82).** Устройство дома отвечает и в локальной сети, и через VPN; раньше «где оно» и куда к нему подключаться решал маяк, пришедший последним.
+- Каждый маяк записывает путь (`PeerInfo.SeenAt` → `PeerPath`: адреса транспорта и обнаружения, `PathKind`, `FirstSeen` — начало непрерывной серии, `LastSeen`). `PeerSessionManager.PathKindOf` задаёт узел: `Network.KindOf`.
+- Подключение идёт по свежим путям (`FreshPaths`: слышали не позже 20 с назад) в порядке `Local` → `Routed` → `Vpn`; `ConnectInBackgroundAsync` перебирает их в одной попытке — не ответил первый, сразу пробуется следующий.
+- Если устройство пока слышно только не из локальной сети, а среди его `LastKnownAddresses` есть адрес из локальной сети этой машины (`HasBeenANeighbour`), подключение откладывается на `LocalPathGrace` 3 с: маяк из локальной сети, скорее всего, на подходе (оба уходят вместе, а broadcast по Wi-Fi теряется чаще). Не пришёл — подключение идёт через VPN.
+- Перенос готовой сессии на лучший путь (`ConsiderBetterPath` → `MoveAsync`) — случай планшета, принесённого домой: его сессия осталась в туннеле, адрес которого везде один. Переносит только сторона с меньшим id, когда лучший путь слышен непрерывно `BetterPathSteadyFor` 10 с, сессия ничего не несла `MoveWhenIdleFor` 30 с (`PeerSession.IdleFor`: ни одного кадра на каналах функций в обе стороны; открытый экран, переданный ввод, звук, файл, консоль считаются работой), и TCP-соединение на новый адрес открылось (пробное, 2 с). Тогда сессия закрывается с причиной `moving to a better path` и сразу открывается по новому адресу; запасными идут прежний адрес и остальные пути. Следующая попытка — не раньше чем через `MoveInterval` 5 минут, чем бы ни кончилась эта.
+- Пока есть сессия, `PeerInfo.TransportEndPoint` — адрес сессии; маяк с другого адреса его не меняет (раньше менял).
 
-**Тесты.** `NodeIntegrationTests.TwoNodesDiscoverPairAndReconnect`, `ADeviceThatStopsAnnouncingItselfIsNoLongerShownAsOnTheNetwork`.
+**Ограничения и запасные пути.** Переподключение запускается только приходом маяка (широковещательного или ответа на зонд); собственного таймера повторов нет. Обратного переноса (с локальной сети в VPN) нет и не нужно: когда локальная сеть пропадает, сессия рвётся и собирается заново по тому пути, который слышен. Перенос не проверен на реальных устройствах (см. тесты: на одной машине, где loopback играет туннель). При закрытии сессии устройство становится `Discovered`, если маяк был не старше `PeerExpiry` (8 с), иначе `Offline`; оставшись `Discovered` без новых маяков, оно станет `Offline` при ближайшем просмотре. Устройство на батарее шлёт маяк раз в 4 с, так что двух потерянных подряд маяков достаточно, чтобы оно на время показалось «не в сети». `_waitingSince` (начало ожидания для `InitiatorFallbackDelay`) при этом не сбрасывается.
+
+**Тесты.** `NodeIntegrationTests.TwoNodesDiscoverPairAndReconnect`, `ADeviceThatStopsAnnouncingItselfIsNoLongerShownAsOnTheNetwork`; пути — `ADeviceIsConnectedToByItsBestAddressAndByTheNextWhenThatOneDoesNotAnswer`, `ADeviceThatHasBeenANeighbourIsGivenAMomentToBeOneAgainBeforeTheTunnelIsUsed`, `ADeviceThatWasNeverANeighbourIsConnectedToThroughTheTunnelAtOnce`, `AnIdleSessionInATunnelIsMovedToTheLocalNetworkWhenTheDeviceIsThereToo` (второй адрес — любой адаптер машины; без него пропускается), `PeerPathTests` (`ADeviceHeardFromTwoWaysIsOneDeviceWithTwoAddressesTheLocalOneFirst`, `AWayThatHasGoneQuietIsNoLongerOneToConnectBy`, `HowLongAWayHasBeenThereIsCountedFromWhenItCameBackNotFromWhenItWasFirstEverSeen`).
 
 ### Каталог устройств (`PeerDirectory`, `PeerInfo`)
 
-**Что делает.** Потокобезопасный список всего, что интерфейс показывает об устройствах: имя, отпечаток, сопряжено ли, состояние, адреса, когда видели в последний раз, последняя ошибка.
+**Что делает.** Потокобезопасный список всего, что интерфейс показывает об устройствах: имя, отпечаток, сопряжено ли, состояние, адреса, когда видели в последний раз, последняя ошибка. Устройство — одна запись, сколькими бы путями оно ни отвечало: `PeerInfo.Paths` (с 1.0.82) хранит каждый адрес с его `PathKind` и временем; путь держится в списке 10 минут после последнего маяка, «свежим» считается 20 с (`PathFreshFor`). `TransportEndPoint` — адрес сессии, а без неё лучший свежий путь.
 
 **Как устроено.** `src/WinMirroring.Core/Peers/PeerDirectory.cs`, `PeerInfo.cs`. `Update(id, mutate)` меняет запись под замком и поднимает `Changed` с копией; `Snapshot()` и `TryGet` отдают копии. Состояния `PeerState`: `Offline`, `Discovered`, `Connecting`, `Connected` (сессия без взаимного сопряжения), `Pairing`, `Ready`. `HasSession` = `Connected | Pairing | Ready`. `ExpireUnseen(now, after)` (internal, вызывает менеджер сессий по таймеру) переводит в `Offline` каждую запись в состоянии `Discovered`, у которой `LastSeen` пуст или старше `after`, и поднимает `Changed` по одному разу на устройство; остальные состояния (`Connecting` и все с сессией) по маякам не судятся, остальные поля записи (имя, адреса, `IsPaired`) не меняются.
 
@@ -490,7 +502,7 @@
 | `TransportPort` | 47621 | TCP-порт сессий и UDP-порт медиа |
 | `SelectedInterfaceIds` | `[]` | выбранные интерфейсы; пусто — все поднятые |
 | `PinConnectionsToInterface` | `true` | привязывать соединение к интерфейсу пира |
-| `FindPeersOnTailscale` | `true` | искать сопряжённые устройства в сети Tailscale по имени |
+| `FindPeersOnTailscale` | `true` | искать устройства в сети Tailscale: сопряжённые по имени, остальные редким опросом Windows-машин |
 | `ManualPeerAddresses` | `[]` | `host` или `host:discoveryPort` для зондов |
 | `PairedPeers` | `[]` | сопряжённые устройства |
 | `StartWithWindows` | `false` | автозапуск |
@@ -629,7 +641,8 @@
 | `HeartbeatTests` | срок на запись пульса (`SentWithinAsync`) | нет |
 | `IPv4SubnetTests` | арифметика подсетей | нет |
 | `InterfacePinTests` | выбор интерфейса, привязанный сокет | нет |
-| `TailscalePeerTests` | разбор `tailscale status --json`, выбор машин | нет |
+| `TailscalePeerTests` | разбор `tailscale status --json`, выбор машин по имени и всех Windows-машин | нет |
+| `PeerPathTests` | чей источник принимается (туннель без подсети), что лежит до адреса (`PathKind`), порядок путей устройства | `WhatThisMachinesRoutingTableSays` |
 | `PowerModeTests` | режим экономии, частота кадров, интервалы | нет |
 | `DataDirectoryTests` | занятость каталога данных | нет |
 | `UnreadableSettingsTests` | нечитаемый файл настроек убирается в сторону и не затирается | нет |
@@ -646,5 +659,4 @@
 - §4: «Файлы — отдельное TCP + TLS соединение на передачу». В коде одно соединение и канал `ChannelId.File` (§10 того же документа уже говорит о канале File).
 - §5.4 упоминает `ScreenCapabilityMessage`; такого типа нет, согласование идёт в `DeviceCapabilitiesMessage` (§10 называет его верно).
 - `README.md`: «по умолчанию не больше 30 кадров/с». `ScreenSettings.MaxFps` по умолчанию 60; 30 — это `PowerSettings.Fps` в режиме экономии.
-- `README.md` о Tailscale: сравнивается «имя компьютера». В коде имя машины Tailscale сравнивается с `PairedPeer.Name` — именем устройства в WinMirroring, которое можно изменить.
 - Ни README, ни ARCHITECTURE не описывают: знакомство по цепочке (`PeerIntroductions`, `vouch`/`vouch-relay`), двусторонний разрыв сопряжения (`UnpairedByPeer`), энергосбережение (`PowerMode`, `PowerSettings`), защиту каталога данных (`SettingsStore.IsInUseByAnotherNode`), таймер слежения за сетью, срок на запись пульса, канал `Shell` и `ShellSettings`, версию протокола 4.

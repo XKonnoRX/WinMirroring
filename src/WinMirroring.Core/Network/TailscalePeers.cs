@@ -13,15 +13,22 @@ namespace WinMirroring.Core.Network;
 /// it already knows every machine on the network by name, and its own command says so: this reads that list and
 /// picks out the machines whose name is that of a device this one is paired with.
 ///
-/// Only those. A Tailscale network is often shared — a company's, with its servers on it — and sending discovery
-/// probes to every machine on it would be knocking on doors that are nobody's business here. A probe goes only to
-/// a machine that carries the name of a device already paired, and what answers still has to prove it is that
-/// device with its certificate before anything is said to it.
+/// Those are asked every time. The other Windows machines of the network are asked too, but seldom
+/// (<see cref="OtherWindowsMachines"/>): a device nobody has paired with yet can only be found by asking, and a
+/// tailnet is where the machines to be looked after from afar are. It used to be only the paired names, on the
+/// thought that a shared tailnet has machines that are nobody's business here; what that left out was every
+/// device not yet paired, which on a tailnet could then not be found at all. One small datagram a quarter of a
+/// minute, to a port nothing else listens on, is what the others get; and what answers still has to be paired
+/// with by hand, and prove itself with its certificate, before anything is said to it.
 /// </summary>
 public static class TailscalePeers
 {
-    /// <summary>One machine of the Tailscale network.</summary>
-    public sealed record Machine(string HostName, IPAddress Address, bool Online);
+    /// <summary>
+    /// One machine of the Tailscale network. <paramref name="DnsName"/> is the name it goes by on the tailnet
+    /// (the first label of its MagicDNS name), which its owner can change and which then differs from the
+    /// computer's own <paramref name="HostName"/>; <paramref name="Os"/> is "windows", "linux", "android"...
+    /// </summary>
+    public sealed record Machine(string HostName, IPAddress Address, bool Online, string DnsName = "", string Os = "");
 
     /// <summary>How long one reading of the list is used for. Asking is a process started and waited for.</summary>
     private static readonly TimeSpan KeptFor = TimeSpan.FromSeconds(30);
@@ -51,14 +58,39 @@ public static class TailscalePeers
         return Pick(machines, names);
     }
 
-    /// <summary>The choice itself: online machines whose name is one of those asked for, whatever the case.</summary>
+    /// <summary>
+    /// The choice itself: online machines one of whose names — the computer's own, or the one it goes by on the
+    /// tailnet — is one of those asked for, whatever the case.
+    /// </summary>
     public static IReadOnlyList<IPAddress> Pick(IReadOnlyList<Machine> machines, IEnumerable<string> names)
     {
         var wanted = new HashSet<string>(names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase);
         return wanted.Count == 0
             ? []
-            : machines.Where(m => m.Online && wanted.Contains(m.HostName)).Select(m => m.Address).Distinct().ToList();
+            : machines
+                .Where(m => m.Online && (wanted.Contains(m.HostName) || (m.DnsName.Length > 0 && wanted.Contains(m.DnsName))))
+                .Select(m => m.Address).Distinct().ToList();
     }
+
+    /// <summary>
+    /// The addresses of every Windows machine that is online on the Tailscale network: where a device of this
+    /// program could be that nothing here knows of yet. Never waits, like <see cref="AddressesOf"/>.
+    /// </summary>
+    public static IReadOnlyList<IPAddress> OtherWindowsMachines()
+    {
+        RefreshIfStale();
+        IReadOnlyList<Machine> machines;
+        lock (Gate)
+        {
+            machines = _machines;
+        }
+
+        return WindowsMachines(machines);
+    }
+
+    /// <summary>That choice: online, and Windows — the program runs on nothing else, so nothing else is asked.</summary>
+    public static IReadOnlyList<IPAddress> WindowsMachines(IReadOnlyList<Machine> machines) =>
+        machines.Where(m => m.Online && string.Equals(m.Os, "windows", StringComparison.OrdinalIgnoreCase)).Select(m => m.Address).Distinct().ToList();
 
     /// <summary>
     /// What <c>tailscale status --json</c> says, as machines: the other machines of the network, each with its
@@ -86,13 +118,17 @@ public static class TailscalePeers
                 }
 
                 var online = value.TryGetProperty("Online", out var flag) && flag.ValueKind == JsonValueKind.True;
+                var os = value.TryGetProperty("OS", out var system) && system.ValueKind == JsonValueKind.String ? system.GetString() ?? string.Empty : string.Empty;
+                var dns = value.TryGetProperty("DNSName", out var full) && full.ValueKind == JsonValueKind.String ? full.GetString() ?? string.Empty : string.Empty;
+                var dot = dns.IndexOf('.', StringComparison.Ordinal);
+                dns = dot > 0 ? dns[..dot] : dns.TrimEnd('.');
                 foreach (var text in addresses.EnumerateArray())
                 {
                     if (text.ValueKind == JsonValueKind.String
                         && IPAddress.TryParse(text.GetString(), out var address)
                         && address.AddressFamily == AddressFamily.InterNetwork)
                     {
-                        machines.Add(new Machine(host.GetString() ?? string.Empty, address, online));
+                        machines.Add(new Machine(host.GetString() ?? string.Empty, address, online, dns, os));
                         break;
                     }
                 }

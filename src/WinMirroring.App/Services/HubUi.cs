@@ -154,7 +154,9 @@ public sealed class HubUi
         null,
         null,
         via.ViaName,
-        false);
+        false,
+        null,
+        []);
 
     private DeviceDto Describe(PeerInfo? peer, PeerIntroduction? via)
     {
@@ -163,6 +165,7 @@ public sealed class HubUi
         var item = _vm.Peers.FirstOrDefault(p => p.Id == id);
         var online = !self && _node.Sessions.TryGetSession(id, out var session) && session.State == SessionState.Ready;
         var version = self ? DeviceInfoService.LocalVersion.ToString(3) : _devices.PeerVersion(id)?.ToString(3);
+        var (route, alsoAt) = self ? (null, []) : Routes(peer!);
 
         return new DeviceDto(
             id,
@@ -183,7 +186,51 @@ public sealed class HubUi
             self ? null : SoundOf(id),
             self ? null : _viewers.ShownMonitorOf(id),
             via?.ViaName,
-            !self && !online && _vm.CanWake(id));
+            !self && !online && _vm.CanWake(id),
+            route,
+            alsoAt);
+    }
+
+    /// <summary>
+    /// Which way the device is reached — over the address its session runs on, or the best one it is heard from —
+    /// and where else it answers at the moment. One device on the local network and in a VPN at once is one
+    /// device with two addresses, and which of them is in use is worth seeing.
+    /// </summary>
+    private (string? Route, List<string> AlsoAt) Routes(PeerInfo peer)
+    {
+        var hasSession = _node.Sessions.TryGetSession(peer.Id, out var session);
+        var current = hasSession ? session.RemoteEndPoint.Address
+            : peer.State == PeerState.Offline ? null
+            : peer.TransportEndPoint?.Address;
+        if (current is null)
+        {
+            return (null, []);
+        }
+
+        if (current.IsIPv4MappedToIPv6)
+        {
+            current = current.MapToIPv4();
+        }
+
+        var also = peer.FreshPaths(DateTimeOffset.UtcNow)
+            .Where(p => !p.Transport.Address.Equals(current))
+            .Select(p => $"{p.Transport.Address} — {Name(p.Kind, p.Transport.Address)}")
+            .ToList();
+        return (Name(_node.Network.KindOf(current), current), also);
+
+        static string Name(Core.Network.PathKind kind, System.Net.IPAddress address) => kind switch
+        {
+            Core.Network.PathKind.Local => "локальная сеть",
+            Core.Network.PathKind.Routed => "через маршрутизатор",
+            _ => IsTailscale(address) ? "Tailscale" : "VPN",
+        };
+
+        // Tailscale hands out addresses from 100.64.0.0/10 and nothing else on a home or office network does.
+        static bool IsTailscale(System.Net.IPAddress address)
+        {
+            var bytes = address.GetAddressBytes();
+            return bytes.Length == 4 && bytes[0] == 100 && (bytes[1] & 0xC0) == 64;
+        }
     }
 
     private List<MonitorDto> Monitors(string id, bool self)
@@ -497,7 +544,13 @@ public sealed class HubUi
         string? IntroducedBy,
 
         /// <summary>Not connected, and its network adapter's address is known: it can be sent a wake packet.</summary>
-        bool CanWake);
+        bool CanWake,
+
+        /// <summary>Which way the device is reached now ("локальная сеть", "Tailscale"...); null when it is not on the network.</summary>
+        string? Route,
+
+        /// <summary>Other addresses the device answers at now, each with what it is: "100.119.58.45 — Tailscale".</summary>
+        List<string> AlsoAt);
 
     private sealed record CellDto(string DeviceId, string? Monitor, int Column, int Row);
 

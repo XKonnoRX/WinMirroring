@@ -54,6 +54,7 @@ public sealed class PeerSession : IAsyncDisposable
     private CancellationTokenSource? _incomingConfirmation;
     private Task? _run;
     private long _lastReceivedTicks = Environment.TickCount64;
+    private long _lastWorkTicks = Environment.TickCount64;
     private int _closeSignaled;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<TimeSpan>> _pingWaiters = new();
 
@@ -119,6 +120,13 @@ public sealed class PeerSession : IAsyncDisposable
 
     /// <summary>Environment.TickCount64 when the last frame of any channel arrived from the peer.</summary>
     public long LastReceivedTicks => Volatile.Read(ref _lastReceivedTicks);
+
+    /// <summary>
+    /// How long nothing has been carried for anybody: no frame of any feature's channel either way (a picture
+    /// being acknowledged, input, sound, a file, a command — everything but the session's own housekeeping).
+    /// Counted from when the session was made, so a new one is not idle at once.
+    /// </summary>
+    public TimeSpan IdleFor => TimeSpan.FromMilliseconds(Environment.TickCount64 - Volatile.Read(ref _lastWorkTicks));
 
     public event Action<PeerSession>? StateChanged;
 
@@ -197,6 +205,11 @@ public sealed class PeerSession : IAsyncDisposable
         if (channel != ChannelId.Control && State != SessionState.Ready)
         {
             throw new InvalidOperationException($"Channel {channel} requires a paired session.");
+        }
+
+        if (channel != ChannelId.Control)
+        {
+            Volatile.Write(ref _lastWorkTicks, Environment.TickCount64);
         }
 
         return _connection.SendAsync(channel, payload, ct);
@@ -458,6 +471,7 @@ public sealed class PeerSession : IAsyncDisposable
                 continue;
             }
 
+            Volatile.Write(ref _lastWorkTicks, Environment.TickCount64);
             if (State == SessionState.Ready && _handlers.TryGetValue(channel, out var handler))
             {
                 try

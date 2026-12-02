@@ -324,6 +324,7 @@
 - `ping`: `cmd.exe /k ping -t <host>`. `remoteDesktop`: `mstsc.exe /v:<host>`. `copyAddress`: адрес без порта в буфер обмена.
 - `openShare` (`Services/NetworkShare.cs`): проверка TCP 445 (2,5 с) → `WNetAddConnection3W` к `\\host\IPC$` без запроса, при ошибке учётных данных — со стандартным диалогом Windows → список общих папок (`NetShareEnum`) → открытие `\\host`. Исходы: `Opened`, `Unreachable`, `Cancelled`, `Refused`, `Failed`; IPv6 записывается как `*.ipv6-literal.net`.
 - `reconnect`: `session.CloseAsync("reconnect requested")`; сопряжённое устройство переподключается само.
+- `route`, `alsoAt` в `DeviceDto` (с 1.0.82): `HubUi.Routes` — путь по адресу сессии (без сессии — по `PeerInfo.TransportEndPoint`, у устройства `Offline` пусто) через `MirroringNode.Network.KindOf`, и остальные свежие пути из `PeerInfo.FreshPaths`. Подробности — в 01, «Менеджер сессий».
 - `wake` (с 1.0.81): `MainViewModel.WakeAsync` берёт `PairedPeer.HardwareAddress`, строит направления (`WakeOnLan.Shots`) и отправляет пакет пробуждения (`WakeOnLan.SendAsync`); строка состояния говорит, отправлен ли он и на какой адрес. `MainViewModel.CanWake` — известен ли MAC; `HubUi.Describe` отдаёт интерфейсу `canWake` только для устройства не на связи. Подробности — в 01, «Пробуждение по сети».
 - Живые числа: таймер `MainViewModel` 2 с, пока видимо любое окно приложения, кроме плавающей кнопки (иначе 6 с без работы): `RttText` устройств, `SmoothingText`, `AudioStatusText`.
 

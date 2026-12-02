@@ -156,6 +156,7 @@ public sealed class MirroringNode : IAsyncDisposable
 
         ResolveNetwork = () => NetworkSelection.Resolve(Settings.SelectedInterfaceIds, _options.IncludeLoopback);
         Network = ResolveNetwork();
+        Sessions.PathKindOf = address => Network.KindOf(address);
     }
 
     public SettingsStore SettingsStore { get; }
@@ -359,7 +360,7 @@ public sealed class MirroringNode : IAsyncDisposable
     public Task UnpairAsync(string peerId) => Sessions.UnpairAsync(peerId);
 
     public bool IsSourceAllowed(IPAddress address) =>
-        Network.IsInSelectedSubnet(address)
+        Network.IsSourceAllowed(address)
         || (_discovery?.IsProbedAddress(address) ?? false)
         || Sessions.IsRememberedAddress(address);
 
@@ -389,7 +390,10 @@ public sealed class MirroringNode : IAsyncDisposable
             () => Settings.ManualPeerAddresses.ToList(),
             Sessions.RememberedDiscoveryEndPoints,
             Power,
-            _loggerFactory.CreateLogger<DiscoveryService>());
+            _loggerFactory.CreateLogger<DiscoveryService>())
+        {
+            OccasionalPeers = Sessions.PossibleDiscoveryEndPoints,
+        };
         discovery.PeerSeen += Sessions.OnPeerSeen;
         discovery.Start();
         _discovery = discovery;

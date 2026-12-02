@@ -11,7 +11,7 @@ namespace WinMirroring.Core.Discovery;
 /// <summary>
 /// Announces this node on every selected subnet (directed broadcast + multicast) and listens for other nodes.
 /// Peers behind a VPN are reached by unicast probes to manual addresses and to addresses remembered from earlier sessions.
-/// Only datagrams from selected subnets or probed addresses are accepted.
+/// Only datagrams from selected subnets, from beyond a selected tunnel, or from probed addresses are accepted.
 /// </summary>
 public sealed class DiscoveryService : IAsyncDisposable
 {
@@ -20,6 +20,14 @@ public sealed class DiscoveryService : IAsyncDisposable
 
     private static readonly TimeSpan DnsCacheLifetime = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DnsFailureLifetime = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How often the addresses that only might hold a device are asked (see <see cref="OccasionalPeers"/>), on
+    /// mains and on a battery. Seldom, because most of them hold none; one that answers is from then on asked
+    /// with the rest, every beacon.
+    /// </summary>
+    private static readonly TimeSpan OccasionalProbeInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan OccasionalProbeOnBattery = TimeSpan.FromSeconds(45);
     private const long FailureReportInterval = 10 * 60_000;
 
     private readonly DeviceIdentity _identity;
@@ -47,6 +55,7 @@ public sealed class DiscoveryService : IAsyncDisposable
     private Socket? _receiver;
     private Task? _receiveLoop;
     private Task? _announceLoop;
+    private long _occasionalTicks = long.MinValue / 2;
 
     public DiscoveryService(
         DeviceIdentity identity,
@@ -70,11 +79,17 @@ public sealed class DiscoveryService : IAsyncDisposable
 
     public event Action<DiscoveredPeer>? PeerSeen;
 
+    /// <summary>
+    /// Addresses where a device might be, with nothing to say that one is: the other machines of a Tailscale
+    /// network. Probed like the remembered ones, only seldom.
+    /// </summary>
+    public Func<IReadOnlyCollection<IPEndPoint>>? OccasionalPeers { get; init; }
+
     /// <summary>True when we actively probed this address, so its answers are welcome even outside selected subnets.</summary>
     public bool IsProbedAddress(IPAddress address) => _probedAddresses.ContainsKey(address);
 
     public bool IsSourceAllowed(IPAddress address) =>
-        _network.IsInSelectedSubnet(address) || IsProbedAddress(address);
+        _network.IsSourceAllowed(address) || IsProbedAddress(address);
 
     public void Start()
     {
@@ -297,6 +312,19 @@ public sealed class DiscoveryService : IAsyncDisposable
             if (!targets.Contains(remembered))
             {
                 targets.Add(remembered);
+            }
+        }
+
+        if (OccasionalPeers is { } occasional
+            && Environment.TickCount64 - _occasionalTicks >= _power.Every(OccasionalProbeInterval, OccasionalProbeOnBattery).TotalMilliseconds)
+        {
+            _occasionalTicks = Environment.TickCount64;
+            foreach (var maybe in occasional())
+            {
+                if (!targets.Contains(maybe))
+                {
+                    targets.Add(maybe);
+                }
             }
         }
 

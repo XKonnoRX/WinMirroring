@@ -40,7 +40,15 @@ export function Tray({
   }
 
   return (
-    <footer className={`tray${dragging ? ' is-target' : ''}${empty && !adding && !dragging ? ' is-empty' : ''}`}>
+    <footer
+      className={`tray${dragging ? ' is-target' : ''}${empty && !adding && !dragging ? ' is-empty' : ''}`}
+      // The tray lies on the field, and the field takes hold of whatever is pressed on it, to be dragged about
+      // (pointer capture). A press that got as far as the field from here was taken the same way, and the click
+      // that followed went to the field instead of the button under it: nothing in the tray could be pressed,
+      // in a browser that sends a click where the pointer is held. So a press in the tray stays in the tray.
+      // (A card being carried out of it has taken its own hold by then, in its own handler.)
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       <div className="tray-head">
         <span className="tray-title">
           {dragging ? 'Отпустите здесь, чтобы убрать устройство с поля' : empty ? 'Все устройства на поле' : 'Не на поле'}
