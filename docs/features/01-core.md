@@ -64,6 +64,26 @@
 
 **Тесты.** `DataDirectoryTests` (`ADirectoryAnotherNodeHasIsSaidToBeInUseUntilThatNodeLetsGo`, `HoldingOneDirectorySaysNothingAboutAnother`, `ASharedDirectoryStillLoadsAndSaves`), `UnreadableSettingsTests` (`AFileThatCannotBeReadIsMovedOutOfTheWayAndNothingIsWrittenOverIt`, `ASecondUnreadableFileDoesNotTakeThePlaceOfTheFirst`, `WhateverIsNotSettingsIsKeptAllTheSame`, `SettingsThatCanBeReadAndNoSettingsAtAllAreNeitherOfThemUnreadable`), `NodeIntegrationTests.ANodeWhoseSettingsCannotBeReadSaysSoAndKeepsTheFile`, `ButtonBarSettingsTests` (загрузка/сохранение).
 
+### Предварительная настройка при первом запуске (`ProvisioningConfig`, с 1.0.85)
+
+**Что делает.** Позволяет разложить приложение по устройствам уже спаренным, с нужными правами и в тихом режиме — не настраивая каждое руками. Установщик (MSI) кладёт в каталог данных файл `provision.json`; при первом старте приложение применяет его один раз и убирает в сторону. Нужно для удалённого администрирования: поставил `msiexec … SEEDCONFIG=seed.json` — устройство поднялось уже готовым. Сборка MSI и формат вызова — в 09, «Установщик (MSI)».
+
+**Как устроено.** `src/WinMirroring.Core/Settings/ProvisioningConfig.cs`; применяется в `SettingsStore.Load` после разбора `settings.json`.
+- Из seed читаются **только** три поля: `pairedPeers`, `quietMode`, `manualPeerAddresses`. Всё остальное (в том числе `deviceId`, `certificateThumbprint`) игнорируется десериализацией — поэтому безопасно давать как seed даже целиком снятый `settings.json` админ-устройства: чужую идентичность устройство не возьмёт, свои id и сертификат создаст сам.
+- `ProvisioningConfig.Apply(settings)` — **добавляюще и один раз**: сопряжённое устройство добавляется, только если его ещё нет по `id` (существующее сопряжение, его отпечаток, имя и права не трогаются); `manualPeerAddresses` объединяются; `quietMode` ставится, если отличается. Возвращает список применённого.
+- `SettingsStore`: `ProvisionPath` = `<каталог>\provision.json`, свойства `Provisioned` (`IReadOnlyList<string>?` — что применено) и `ProvisionError`. Порядок в `Load`:
+  1. нет `provision.json` → ничего;
+  2. не читается/не разбирается (`JsonException`) → переносится в `provision.json.invalid-ГГГГММДД-ЧЧммсс`, `ProvisionError` заполнен, устройство стартует как обычно;
+  3. разобран → `Apply`; если что-то применилось — `Save`; затем файл переносится в `provision.json.applied-ГГГГММДД-ЧЧммсс` (так повторный старт не применит его снова);
+  4. ошибка чтения/записи (`IOException`) — файл **оставляется** для следующей попытки.
+- `MirroringNode` после блока `Unreadable` пишет в журнал `Provisioned` (Information) и `ProvisionError` (Warning).
+
+**Ограничения и запасные пути.**
+- Применяется ровно один раз (файл уходит в `*.applied-*`); чтобы перенастроить, нужен новый `provision.json`. Снятие сопряжения владельцем после этого seed обратно не вернёт.
+- Идентичность через seed задать нельзя намеренно — у каждого устройства своя.
+
+**Тесты.** `ProvisioningTests` (`AFreshDeviceComesUpPairedWithRightsAndQuiet`, `TheSeedNeverGivesTheDeviceSomeoneElsesIdentity`, `TheSeedIsMovedAsideAndNotAppliedTwice`, `AnExistingPairingIsLeftAsItIs`, `ABrokenSeedIsSetAsideAndTheDeviceStillStarts`).
+
 ### Выбор сетевых интерфейсов
 
 **Что делает.** Пользователь выбирает, на каких адаптерах устройство слушает и объявляет себя; пустой выбор означает «все поднятые». По выбранным подсетям фильтруются входящие маяки и соединения.

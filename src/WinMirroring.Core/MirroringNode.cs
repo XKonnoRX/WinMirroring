@@ -95,6 +95,16 @@ public sealed class MirroringNode : IAsyncDisposable
             }
         }
 
+        if (SettingsStore.Provisioned is { Count: > 0 } provisioned)
+        {
+            _logger.LogInformation("Provisioned at first start: {What}", string.Join("; ", provisioned));
+        }
+
+        if (SettingsStore.ProvisionError is { } provisionError)
+        {
+            _logger.LogWarning("A provisioning file could not be used ({Reason})", provisionError);
+        }
+
         Transport.InterfacePin.Enabled = Settings.PinConnectionsToInterface;
 
         var changed = false;

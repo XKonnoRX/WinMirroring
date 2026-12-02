@@ -51,6 +51,18 @@ public sealed class SettingsStore : IDisposable
 
     public string FilePath { get; }
 
+    /// <summary>The file an installer leaves to pre-provision this device (see <see cref="ProvisioningConfig"/>).</summary>
+    public string ProvisionPath => Path.Combine(DataDirectory, "provision.json");
+
+    /// <summary>
+    /// What the last <see cref="Load"/> applied from a provisioning file, or null when there was none. Set so the
+    /// caller can say out loud that a device came up pre-paired, which is otherwise invisible.
+    /// </summary>
+    public IReadOnlyList<string>? Provisioned { get; private set; }
+
+    /// <summary>Why a provisioning file could not be used, or null. The file is moved aside either way.</summary>
+    public string? ProvisionError { get; private set; }
+
     public static string DefaultDataDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinMirroring");
 
@@ -159,9 +171,11 @@ public sealed class SettingsStore : IDisposable
         lock (_gate)
         {
             Unreadable = null;
+            Provisioned = null;
+            ProvisionError = null;
             if (!File.Exists(FilePath))
             {
-                return new AppSettings();
+                return ApplyProvisioning(new AppSettings());
             }
 
             string why;
@@ -170,7 +184,7 @@ public sealed class SettingsStore : IDisposable
                 var json = File.ReadAllText(FilePath);
                 if (JsonSerializer.Deserialize<AppSettings>(json, Options) is { } settings)
                 {
-                    return settings;
+                    return ApplyProvisioning(settings);
                 }
 
                 // The one word "null" is good JSON and no settings at all.
@@ -182,7 +196,79 @@ public sealed class SettingsStore : IDisposable
             }
 
             Unreadable = new UnreadableSettings(SetAside(DateTime.Now), why);
-            return new AppSettings();
+            return ApplyProvisioning(new AppSettings());
+        }
+    }
+
+    /// <summary>
+    /// Folds a provisioning file (<see cref="ProvisionPath"/>) into the settings and saves, once. It is moved aside
+    /// afterwards — to <c>provision.json.applied-…</c> or <c>.invalid-…</c> — so a device is never re-provisioned by
+    /// the same file, and a record of it stays. Nothing here throws: a device that cannot be provisioned still
+    /// starts. Called from <see cref="Load"/>, already under the lock.
+    /// </summary>
+    private AppSettings ApplyProvisioning(AppSettings settings)
+    {
+        if (!File.Exists(ProvisionPath))
+        {
+            return settings;
+        }
+
+        ProvisioningConfig? config;
+        try
+        {
+            config = JsonSerializer.Deserialize<ProvisioningConfig>(File.ReadAllText(ProvisionPath), Options);
+        }
+        catch (JsonException ex)
+        {
+            // A broken file will never parse: set it aside so it is not tried for ever, and say what was wrong.
+            ProvisionError = ex.Message;
+            MoveProvisionAside("invalid");
+            return settings;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Could not be read just now (held open, say): leave it where it is to try again next start.
+            ProvisionError = ex.Message;
+            return settings;
+        }
+
+        var applied = config?.Apply(settings) ?? [];
+        try
+        {
+            if (applied.Count > 0)
+            {
+                Save(settings);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The pairings are in memory but not on disk, and the file stays for a clean retry; applying is
+            // additive, so the next start adds only what did not take.
+            ProvisionError = ex.Message;
+            return settings;
+        }
+
+        Provisioned = applied;
+        MoveProvisionAside("applied");
+        return settings;
+    }
+
+    private void MoveProvisionAside(string suffix)
+    {
+        var kept = $"{ProvisionPath}.{suffix}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
+        for (var again = 2; File.Exists(kept); again++)
+        {
+            kept = $"{ProvisionPath}.{suffix}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}-{again}";
+        }
+
+        try
+        {
+            File.Move(ProvisionPath, kept);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It will be tried again next start — harmless, since applying is additive and skips what is already paired.
+            ProvisionError ??= ex.Message;
         }
     }
 

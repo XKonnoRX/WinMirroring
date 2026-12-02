@@ -1,0 +1,41 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    A per-user MSI that mirrors the contents of the self-contained publish (the same files as the win-x64 zip the
+    updater uses) and can pre-provision a device at install time. Built from a finished publish of WinMirroring.App
+    (dotnet publish, Release, win-x64, self-contained) by passing PublishDir and AppVersion, for example:
+      dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:PublishDir=ABS_PATH -p:AppVersion=1.2.3
+    Not added to WinMirroring.slnx on purpose: it is built on its own, after the app is published.
+  -->
+
+  <PropertyGroup>
+    <OutputName>WinMirroring-win-x64</OutputName>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>ru-RU</Cultures>
+    <!--
+      ICE61: AllowSameVersionUpgrades is on by choice. ICE38/64/91: per-user install into a folder we own.
+      ICE03: the close-app and provisioning commands are longer than the ICE's 255-char template expects; a
+      type-50 custom action's command line has no such limit and both run fine at install time.
+    -->
+    <SuppressIces>ICE61;ICE38;ICE64;ICE91;ICE03</SuppressIces>
+
+    <!-- All overridable from the command line; defaults let a local build work with a publish next to the repo. -->
+    <AppVersion Condition="'$(AppVersion)' == ''">0.0.0</AppVersion>
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\publish</PublishDir>
+    <!-- The real app's process and exit-event names. A test build overrides these so it never touches a real copy. -->
+    <ProcessName Condition="'$(ProcessName)' == ''">WinMirroring</ProcessName>
+    <ExitEventName Condition="'$(ExitEventName)' == ''">Local\WinMirroring.App.Exit</ExitEventName>
+    <ExeName Condition="'$(ExeName)' == ''">WinMirroring.exe</ExeName>
+    <!-- The data-directory folder under %LocalAppData% where provision.json is dropped; a test build points it elsewhere. -->
+    <DataFolder Condition="'$(DataFolder)' == ''">WinMirroring</DataFolder>
+
+    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir);ProcessName=$(ProcessName);ExitEventName=$(ExitEventName);ExeName=$(ExeName);DataFolder=$(DataFolder)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

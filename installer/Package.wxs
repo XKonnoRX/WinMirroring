@@ -1,0 +1,144 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <!--
+    Per-user install (no UAC) into %LocalAppData%\Programs\WinMirroring. The app and its peers self-update in place
+    by robocopy'ing a zip into this folder, so it must stay user-writable and the MSI must not fight the updater:
+    the zip remains the update format, and on uninstall RemoveFolderEx clears the files the updater added that the
+    MSI does not know about.
+  -->
+  <Package Name="WinMirroring"
+           Manufacturer="Konny"
+           Version="$(var.AppVersion)"
+           UpgradeCode="9fc38ca8-632e-432e-9299-eadc755d68e8"
+           Scope="perUser"
+           Compressed="yes"
+           Language="1049"
+           Codepage="1251">
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия WinMirroring." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!--
+      Scope="perUser" above makes this a UAC-compliant package: it installs with no elevation and no UAC prompt (so
+      it can be pushed to a device), and its files go to the running user's %LocalAppData%, where the self-updater
+      writes. Do NOT add ALLUSERS=2 / MSIINSTALLPERUSER=1 to try to steer the ARP entry into HKCU: Windows Installer
+      ignores both on a UAC-compliant package (it even deletes an authored ALLUSERS) and always records the uninstall
+      entry under HKLM. That entry still appears in Apps & features and uninstalls with no elevation, so it is left
+      as Windows writes it; removing Scope to change that would bring back the UAC prompt, which we do not want.
+    -->
+
+    <!-- Appears in Apps &amp; features. The icon is taken from the published exe. -->
+    <Icon Id="AppIcon" SourceFile="$(var.PublishDir)\$(var.ExeName)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/XKonnoRX/WinMirroring" />
+    <!-- Set from another property, so a SetProperty action rather than a literal value. -->
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[InstallFolder]" After="CostFinalize" Sequence="execute" />
+
+    <!-- Where the install folder is, remembered so uninstall can sweep the whole tree (updater-added files too). -->
+    <Property Id="REMEMBEREDINSTALLFOLDER">
+      <RegistrySearch Id="FindInstallFolder" Root="HKCU" Key="Software\WinMirroring" Name="InstallFolder" Type="raw" />
+    </Property>
+
+    <!-- An optional seed file for first-run provisioning (pairing, rights, quiet mode). See Provision below. -->
+    <Property Id="SEEDCONFIG" Secure="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="InstallFolder" Name="WinMirroring" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="WinMirroring" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="AppExtras" />
+    </Feature>
+
+    <!-- The installer UI: licence, then install. The exit page offers to launch the app. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить WinMirroring" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <UI>
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchApp"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <!--
+      Close a running copy before its files are replaced or removed, and ONLY one running from this install folder,
+      so a copy the user runs from elsewhere (a development build) is never touched. Signals the app's own exit
+      event for a clean shutdown (speakers unmuted, virtual monitor detached), waits up to 20s, then forces it.
+      No '[...]' other than [InstallFolder]: the MSI Formatter would eat a '[Type]::Member', hence New-Object and
+      string comparison by lower-casing instead of StringComparison.
+    -->
+    <CustomAction Id="CloseApp"
+                  Directory="LocalAppDataFolder"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="ignore"
+                  ExeCommand="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; $t='[InstallFolder]'.ToLower(); $f={ $p=$null; try { $p=$_.Path } catch {}; $p -and $p.ToLower().StartsWith($t) }; $procs=@(Get-Process -Name '$(var.ProcessName)' | Where-Object $f); if ($procs.Count -gt 0) { try { $e=New-Object System.Threading.EventWaitHandle($false,'AutoReset','$(var.ExitEventName)'); $null=$e.Set(); $e.Dispose() } catch {}; $procs | Wait-Process -Timeout 20; @(Get-Process -Name '$(var.ProcessName)' | Where-Object $f) | Stop-Process -Force }&quot;" />
+
+    <!--
+      First-run provisioning: if SEEDCONFIG was given, drop it as provision.json in the data directory. The app
+      applies it once on first start (SettingsStore.Load → ProvisioningConfig) and moves it aside. Only paired
+      peers, their rights and quiet mode are read from it, never the seed's own identity, so a whole settings.json
+      from an already-paired administrator device is a safe seed.
+    -->
+    <CustomAction Id="DropProvision"
+                  Directory="LocalAppDataFolder"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="ignore"
+                  ExeCommand="powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; $s='[SEEDCONFIG]'; if ($s -and (Test-Path -LiteralPath $s)) { $d=Join-Path $env:LOCALAPPDATA '$(var.DataFolder)'; New-Item -ItemType Directory -Force -Path $d | Out-Null; Copy-Item -LiteralPath $s -Destination (Join-Path $d 'provision.json') -Force }&quot;" />
+
+    <!-- Launch after install, from the exit-dialog checkbox. Does not wait for the app. -->
+    <CustomAction Id="LaunchApp"
+                  Directory="InstallFolder"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="asyncNoWait"
+                  ExeCommand="&quot;[InstallFolder]$(var.ExeName)&quot;" />
+
+    <InstallExecuteSequence>
+      <!-- Before files are touched, for both install and uninstall. -->
+      <Custom Action="CloseApp" Before="InstallValidate" />
+      <Custom Action="DropProvision" After="InstallFiles" Condition="NOT Installed AND SEEDCONFIG" />
+    </InstallExecuteSequence>
+
+  </Package>
+
+  <!-- All published files, harvested from the publish directory = the same content as the win-x64 zip. -->
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="InstallFolder">
+      <Files Include="$(var.PublishDir)\**" />
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Start-menu shortcut, the remembered install folder, and the uninstall-time sweep of the whole tree. -->
+  <Fragment>
+    <ComponentGroup Id="AppExtras">
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="f80a02da-acdc-466e-a847-0fe37cbd4a7f">
+        <Shortcut Id="AppShortcut"
+                  Name="WinMirroring"
+                  Target="[InstallFolder]$(var.ExeName)"
+                  WorkingDirectory="InstallFolder"
+                  Icon="AppIcon" />
+        <RegistryValue Root="HKCU" Key="Software\WinMirroring" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="InstallFolderData" Directory="InstallFolder" Guid="1f4d2a90-9d2b-4a0e-8c7a-2b6f3e5c4d10">
+        <RegistryValue Root="HKCU" Key="Software\WinMirroring" Name="InstallFolder" Type="string" Value="[InstallFolder]" KeyPath="yes" />
+        <!-- The updater adds files (hashed wwwroot assets) the MSI never recorded; this removes the folder whole. -->
+        <util:RemoveFolderEx On="uninstall" Property="REMEMBEREDINSTALLFOLDER" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+</Wix>

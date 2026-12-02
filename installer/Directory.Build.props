@@ -1,0 +1,7 @@
+<Project>
+  <!--
+    Deliberately empty and WITHOUT importing the one at the repository root: a WiX project is not a C# project, so
+    the root's TargetFramework, Nullable, TreatWarningsAsErrors and Version must not reach it. This file stops the
+    upward search, so the installer stands on its own.
+  -->
+</Project>

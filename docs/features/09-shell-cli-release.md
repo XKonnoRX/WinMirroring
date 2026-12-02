@@ -306,11 +306,55 @@ wm-cli --name A --data-dir $env:TEMP\wm-a --loopback --discovery-port 48630 --po
 3. `actions/setup-node@v4`, `node-version: '22.x'`, кэш npm по `src/WinMirroring.Ui/package-lock.json`.
 4. `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish` (внутри собираются UI и InputHost).
 5. `Compress-Archive -Path publish\* -DestinationPath WinMirroring-win-x64.zip -Force` (файлы в корне архива).
-6. `softprops/action-gh-release@v2`: `tag_name` и `name` = имя тега, `files: WinMirroring-win-x64.zip`, `generate_release_notes: true`.
+6. `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=<тег без v> -p:PublishDir=<...>\publish` — собирает MSI из той же папки `publish` (см. «Установщик (MSI)»).
+7. `softprops/action-gh-release@v2`: `tag_name` и `name` = имя тега, `files` = `WinMirroring-win-x64.zip` и `installer/bin/Release/WinMirroring-win-x64.msi`, `generate_release_notes: true`.
 
-Артефакт: **`WinMirroring-win-x64.zip`** — это же имя жёстко зашито в `GithubUpdater.AssetName`. Принятый в репозитории порядок (по истории коммитов): поднять `<Version>` в `WinMirroring.App.csproj`, коммит «Release X.Y.Z: …» в `main`, тег `vX.Y.Z`, push.
+Артефакты: **`WinMirroring-win-x64.zip`** (это же имя жёстко зашито в `GithubUpdater.AssetName` — им обновляется уже установленное приложение) и **`WinMirroring-win-x64.msi`** (первичная установка на устройство; автообновление MSI не использует). Принятый в репозитории порядок (по истории коммитов): поднять `<Version>` в `WinMirroring.App.csproj`, коммит «Release X.Y.Z: …» в `main`, тег `vX.Y.Z`, push.
 
-**Ограничения и запасные пути.** С 1.0.77 первый шаг сборки («The tag is the version») сверяет тег с `<Version>` в `WinMirroring.App.csproj` и останавливает выпуск при расхождении: иначе приложение из нового выпуска считало бы себя старым и обновлялось повторно. Тесты CI по-прежнему не запускает (многим нужны звук, видеокарта и экран). Подписи кода и установщика нет.
+**Ограничения и запасные пути.** С 1.0.77 первый шаг сборки («The tag is the version») сверяет тег с `<Version>` в `WinMirroring.App.csproj` и останавливает выпуск при расхождении: иначе приложение из нового выпуска считало бы себя старым и обновлялось повторно. MSI берёт версию из тега (`AppVersion`), а состав файлов — из той же `publish`, что и zip, поэтому zip и MSI одного выпуска побайтно несут одни файлы. Тесты CI по-прежнему не запускает (многим нужны звук, видеокарта и экран). Подписи кода и установщика нет — при первом запуске MSI Windows SmartScreen покажет предупреждение.
+
+### Установщик (MSI)
+
+**Что делает.** `installer/` собирает `WinMirroring-win-x64.msi` — установщик **на уровне пользователя, без UAC**, чтобы приложение можно было разложить по устройствам для удалённого администрирования и при установке сразу задать, с какими устройствами оно спарено, какие права им даёт и работает ли молча в трее.
+
+**Как устроено** (`installer/WinMirroring.Installer.wixproj`, `Package.wxs`, WiX 5.0.2).
+- Проект на SDK `WixToolset.Sdk/5.0.2` (пакеты `WixToolset.UI.wixext`, `WixToolset.Util.wixext`), **не входит** в `WinMirroring.slnx`: собирается отдельно, после публикации приложения. Рядом лежит пустой `installer/Directory.Build.props` — он останавливает поиск родительского `Directory.Build.props` вверх по дереву, чтобы свойства C#-проектов (`TargetFramework`, `Nullable`, `TreatWarningsAsErrors`, `Version`) не попали в WiX-проект.
+- Сборка: `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=X.Y.Z -p:PublishDir=<папка publish>`. По умолчанию `PublishDir` = `installer\..\publish`, а `AppVersion` = `0.0.0`. MSI выходит в `installer/bin/Release/WinMirroring-win-x64.msi`.
+- Переопределяемые свойства (используются тестами, чтобы установщик не трогал настоящую копию): `ProcessName` (по умолчанию `WinMirroring`), `ExitEventName` (`Local\WinMirroring.App.Exit`), `ExeName` (`WinMirroring.exe`), `DataFolder` (`WinMirroring` — папка под `%LocalAppData%`, куда кладётся `provision.json`).
+- Состав MSI = всё содержимое `publish` (`<Files Include="$(var.PublishDir)\**" />`) — те же файлы, что и в zip. Ставится в `%LocalAppData%\Programs\WinMirroring` (папка, доступная пользователю на запись, — туда же пишет скрипт обновления). Ярлык в меню «Пуск», запись `HKCU\Software\WinMirroring\InstallFolder` и `util:RemoveFolderEx` — чтобы при удалении снести всю папку целиком, включая файлы, добавленные автообновлением и неизвестные MSI.
+- `Scope="perUser"` делает пакет «UAC-совместимым»: ставится без запроса прав, файлы идут в `%LocalAppData%` текущего пользователя. Побочное следствие (документировано): Windows Installer игнорирует `MSIINSTALLPERUSER`/`ALLUSERS` у такого пакета и записывает строку удаления в `HKLM`, а не `HKCU`. Строка всё равно видна в «Приложениях и возможностях» и удаляется без прав администратора, поэтому оставлено как есть; убрать `Scope` ради `HKCU` нельзя — вернётся запрос UAC.
+- Три пользовательских действия (тип 50, immediate, с рабочим каталогом `LocalAppDataFolder` — он всегда существует; брать `InstallFolder` нельзя: у immediate-действия папки ещё нет, и `CreateProcess` падает с ошибкой 1721):
+  1. **CloseApp** (до `InstallValidate`, и при установке, и при удалении): сигналит приложению его событие выхода `Local\WinMirroring.App.Exit` для чистого завершения (динамики размьючены, виртуальный монитор отключён), ждёт 20 с, затем `Stop-Process`. Закрывает **только** копию, запущенную из папки установки, — копию из другого места (сборку разработчика) не трогает.
+  2. **DropProvision** (после `InstallFiles`, условие `NOT Installed AND SEEDCONFIG`): если задано `SEEDCONFIG`, кладёт этот файл как `provision.json` в `%LocalAppData%\<DataFolder>`.
+  3. **LaunchApp** (с кнопки на последнем экране мастера, не при `/qn`): запускает приложение.
+- В командах действий нет `[...]`, кроме `[InstallFolder]`/`[SEEDCONFIG]`: MSI Formatter съел бы `[Type]::Member`, поэтому `EventWaitHandle` создаётся через `New-Object`, а сравнение путей — приведением к нижнему регистру.
+- Подавлены ICE: `ICE61` (`AllowSameVersionUpgrades` — намеренно), `ICE38/64/91` (установка в свою папку на уровне пользователя), `ICE03` (команды действий длиннее 255-символьного шаблона ICE; у типа-50 такого ограничения нет).
+
+**Предварительная настройка при установке (seed → provision.json).** `SEEDCONFIG=<путь к .json>` на командной строке → установщик кладёт файл как `provision.json` в каталог данных; приложение применяет его один раз при первом старте (`SettingsStore.Load` → `ProvisioningConfig`, см. 01 «Предварительная настройка»). Пример для удалённого администрирования (поставить молча и сразу спарить с устройствами):
+
+```powershell
+msiexec /i WinMirroring-win-x64.msi /qn SEEDCONFIG="C:\path\to\seed.json"
+```
+
+Формат seed (берутся только эти поля, идентичность игнорируется — безопасно давать как seed даже целый `settings.json` админ-устройства):
+
+```json
+{
+  "quietMode": true,
+  "manualPeerAddresses": ["100.100.1.1"],
+  "pairedPeers": [
+    { "id": "admin-pc", "name": "AdminPC", "fingerprint": "AA:BB:CC",
+      "permissions": { "rights": { "Console": true } } }
+  ]
+}
+```
+
+**Ограничения и запасные пути.**
+- Без запроса UAC и на уровне пользователя: установка идёт в профиль того, кто её запускает; для другого пользователя того же компьютера приложения там не будет (это и нужно — одна копия на пользователя, обновляемая без прав администратора).
+- `DisplayVersion` в «Приложениях и возможностях» фиксируется при установке и не меняется при автообновлении (приложение правило бы `HKLM` без прав администратора — не делает). После самостоятельных обновлений версия в списке может отставать; на работу и на повторную установку MSI это не влияет (`MajorUpgrade AllowSameVersionUpgrades`).
+- Каталог данных (`%LocalAppData%\<DataFolder>`, настройки и `provision.json.*`) при удалении **не трогается** — это пользовательские данные; переустановка видит прежнюю идентичность и сопряжения.
+- Подписи нет: при первом запуске MSI сработает SmartScreen («Windows защитила ваш компьютер» → «Подробнее» → «Выполнить в любом случае»).
+- Проверено локально сборкой-«двойником» (переопределены `ProcessName`/`ExitEventName`/`ExeName`/`DataFolder`): тихая установка с `SEEDCONFIG`, файлы/ярлык/ARP, `provision.json` совпал с seed, удаление — чисто, каталог данных и автозапуск настоящего приложения не затронуты. Установка/удаление настоящего MSI между двумя устройствами не прогонялись.
 
 ### Автообновление из GitHub
 

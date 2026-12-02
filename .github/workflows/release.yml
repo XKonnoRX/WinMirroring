@@ -44,10 +44,20 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path publish\* -DestinationPath WinMirroring-win-x64.zip -Force
 
+      # A per-user MSI with the same files as the zip, for pushing to a device and pre-provisioning it at install
+      # time (pairing, rights, quiet mode). The default PublishDir is installer\..\publish, i.e. the publish above.
+      - name: Build the installer (MSI)
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=$version -p:PublishDir="$PWD\publish"
+
       - name: Create or update the release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          files: WinMirroring-win-x64.zip
+          files: |
+            WinMirroring-win-x64.zip
+            installer/bin/Release/WinMirroring-win-x64.msi
           generate_release_notes: true
