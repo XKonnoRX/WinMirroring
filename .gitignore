@@ -42,3 +42,4 @@ src/WinMirroring.Ui/dist/
 *.tmp
 .DS_Store
 Thumbs.db
+publish-service/

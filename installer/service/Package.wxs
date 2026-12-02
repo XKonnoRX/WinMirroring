@@ -1,0 +1,104 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="WinMirroring Service"
+           Manufacturer="Konny"
+           Version="$(var.AppVersion)"
+           UpgradeCode="3a7e0c54-5d0b-4f86-9c5f-0b6b2c7a4e19"
+           Scope="perMachine"
+           Compressed="yes"
+           Language="1049"
+           Codepage="1251">
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия службы WinMirroring." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/XKonnoRX/WinMirroring" />
+
+    <!-- Never restart Windows, and never close anybody else's program. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+
+    <!--
+      ADMINS: the whole certificate fingerprints (64 digits) of the administrator devices, with ';' between them.
+      Nobody else is let in; with none, nobody at all. Not given on an upgrade: kept as it was. Group policy has its
+      own place for the same list (HKLM\SOFTWARE\Policies\WinMirroring\Service, value Admins); both lists count.
+
+      ALLOWSAS=1: lets services raise Ctrl+Alt+Del (the SoftwareSASGeneration policy), needed only where Windows asks
+      for it before signing in. Off unless asked for; kept on an upgrade.
+    -->
+    <Property Id="ADMINS" Secure="yes" />
+    <Property Id="KNOWNADMINS" Secure="yes">
+      <RegistrySearch Id="FindAdmins" Root="HKLM" Key="SOFTWARE\WinMirroring\Service" Name="Admins" Type="raw" />
+    </Property>
+    <SetProperty Id="ADMINS" Value="[KNOWNADMINS]" After="AppSearch" Sequence="both" Condition="NOT ADMINS AND KNOWNADMINS" />
+
+    <Property Id="ALLOWSAS" Secure="yes" />
+    <Property Id="KNOWNSAS" Secure="yes">
+      <RegistrySearch Id="FindSas" Root="HKLM" Key="SOFTWARE\WinMirroring\Service" Name="AllowSas" Type="raw" />
+    </Property>
+    <SetProperty Id="ALLOWSAS" Value="1" After="AppSearch" Sequence="both" Condition="NOT ALLOWSAS AND KNOWNSAS" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="ServiceFolder" Name="WinMirroring Service" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="WinMirroring Service" Level="1">
+      <Component Id="Service" Directory="ServiceFolder" Guid="6d2a4f70-5f2d-4a67-8a36-8d0c3d5b9f11">
+        <File Id="ServiceExe" Source="$(var.PublishDir)\WinMirroring.Service.exe" KeyPath="yes" />
+        <ServiceInstall Id="InstallService"
+                        Name="WinMirroringService"
+                        DisplayName="WinMirroring: UAC и экран входа"
+                        Description="Показывает запрос UAC, экран блокировки и экран входа этого компьютера администраторам из списка и передаёт их ввод туда. Обычный рабочий стол не показывает."
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal">
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart" RestartServiceDelayInSeconds="30" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="ControlService" Name="WinMirroringService" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        <fw:FirewallException Id="FirewallDomain" Name="WinMirroring Service (domain)" Port="47622" Protocol="tcp" Profile="domain" Scope="any" Program="[#ServiceExe]" IgnoreFailure="yes" />
+        <fw:FirewallException Id="FirewallPrivate" Name="WinMirroring Service (private)" Port="47622" Protocol="tcp" Profile="private" Scope="any" Program="[#ServiceExe]" IgnoreFailure="yes" />
+      </Component>
+
+      <Component Id="Admins" Directory="ServiceFolder" Guid="0f5d1b6e-2f3d-4c3b-9c44-3f5e0a6f7b22" Condition="ADMINS" Transitive="yes">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\WinMirroring\Service" Name="Admins" Type="string" Value="[ADMINS]" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Sas" Directory="ServiceFolder" Guid="c9d0a8c6-7a35-4f0c-8f0a-5e8b1d3a6e33" Condition="ALLOWSAS = &quot;1&quot;" Transitive="yes">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\WinMirroring\Service" Name="AllowSas" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" Name="SoftwareSASGeneration" Type="integer" Value="1" />
+      </Component>
+    </Feature>
+
+    <!--
+      Started by a double click (a computer outside a domain, with nobody to write a command line for it), it asks for
+      the same list. The folder page of the standard set is replaced by that one: the folder is always Program Files.
+    -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="ServiceFolder" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+    <UI>
+      <Dialog Id="AdminsDlg" Width="370" Height="270" Title="[ProductName]">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Устройства администраторов" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="320" Height="15" Transparent="yes" NoPrefix="yes" Text="Кому будет виден запрос UAC и экран входа этого компьютера" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Label" Type="Text" X="25" Y="60" Width="320" Height="46" NoPrefix="yes" Text="Вставьте полный отпечаток сертификата (64 знака) с устройства администратора: WinMirroring, «Экран UAC и входа», «Скопировать отпечаток». Несколько отпечатков — через точку с запятой." />
+        <Control Id="AdminsEdit" Type="Edit" X="25" Y="110" Width="320" Height="18" Property="ADMINS" Text="{1000}" />
+        <Control Id="Note" Type="Text" X="25" Y="136" Width="320" Height="60" NoPrefix="yes" Text="Домен для этого не нужен: важен только отпечаток. Пока список пуст, служба не пускает никого. Позже его меняют в реестре: HKLM\SOFTWARE\WinMirroring\Service, значение Admins." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="&amp;Назад" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Далее" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Отмена">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AdminsDlg" Order="10" Condition="LicenseAccepted = &quot;1&quot;" />
+      <Publish Dialog="AdminsDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg" />
+      <Publish Dialog="AdminsDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AdminsDlg" Order="10" Condition="NOT Installed" />
+    </UI>
+  </Package>
+
+</Wix>

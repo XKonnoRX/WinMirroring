@@ -1,0 +1,30 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <!--
+    The per-machine MSI of the service (UAC prompt, lock screen and sign-in screen for administrators). Separate from
+    the app's per-user MSI on purpose: this one needs administrator rights once, and lives in Program Files where the
+    person signed in cannot change it. Built from a finished publish of WinMirroring.Service:
+      dotnet publish src/WinMirroring.Service -c Release -r win-x64 -self-contained -p:PublishSingleFile=true -o publish-service
+      dotnet build installer/service -c Release -p:AppVersion=1.2.3
+  -->
+
+  <PropertyGroup>
+    <OutputName>WinMirroring-service-x64</OutputName>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <!-- The firewall extension has no Russian texts; what it lacks falls back to English. -->
+    <Cultures>ru-RU,en-US</Cultures>
+    <!-- AllowSameVersionUpgrades is on by choice. -->
+    <SuppressIces>ICE61</SuppressIces>
+    <AppVersion Condition="'$(AppVersion)' == ''">0.0.0</AppVersion>
+    <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildThisFileDirectory)..\..\publish-service</PublishDir>
+    <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>

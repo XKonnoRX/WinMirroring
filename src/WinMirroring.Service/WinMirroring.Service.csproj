@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>WinMirroring.Service</AssemblyName>
+    <RootNamespace>WinMirroring.Service</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>WinMirroring service: shows the UAC prompt, the lock screen and the sign-in screen of this computer to the administrators on its list, and nothing else to anyone.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinMirroring.Input\WinMirroring.Input.csproj" />
+    <ProjectReference Include="..\WinMirroring.Secure\WinMirroring.Secure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Drawing.Common" Version="10.0.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -33,10 +33,13 @@
     <!-- The name of the autostart value in HKCU Run; a test build uses another, so the real one is never touched. -->
     <RunName Condition="'$(RunName)' == ''">WinMirroring</RunName>
 
+    <!-- Named below: the service has a package of its own in a folder here, which the default would take in. -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>AppVersion=$(AppVersion);PublishDir=$(PublishDir);ProcessName=$(ProcessName);ExitEventName=$(ExitEventName);ExeName=$(ExeName);DataFolder=$(DataFolder);RunName=$(RunName)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Package.wxs" />
     <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
     <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
   </ItemGroup>

@@ -47,6 +47,12 @@ public sealed class PairedPeer
     /// </summary>
     public PeerPermissions Permissions { get; set; } = new();
 
+    /// <summary>
+    /// The certificate of the service on this device (UAC prompt, lock and sign-in screen), as accepted here the first
+    /// time it was connected to. Empty until then. Another certificate in its place is refused rather than accepted.
+    /// </summary>
+    public string ServiceFingerprint { get; set; } = string.Empty;
+
     public void RememberAddress(string address, int keep = 5)
     {
         LastKnownAddresses.Remove(address);

@@ -307,7 +307,8 @@ wm-cli --name A --data-dir $env:TEMP\wm-a --loopback --discovery-port 48630 --po
 4. `dotnet publish src/WinMirroring.App/WinMirroring.App.csproj -c Release -r win-x64 --self-contained -o publish` (внутри собираются UI и InputHost).
 5. `Compress-Archive -Path publish\* -DestinationPath WinMirroring-win-x64.zip -Force` (файлы в корне архива).
 6. `dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=<тег без v> -p:PublishDir=<...>\publish` — собирает MSI из той же папки `publish` (см. «Установщик (MSI)»).
-7. `softprops/action-gh-release@v2`: `tag_name` и `name` = имя тега, `files` = `WinMirroring-win-x64.zip` и `installer/bin/Release/WinMirroring-win-x64.msi`, `generate_release_notes: true`.
+   Затем (с 1.0.88) `dotnet publish src/WinMirroring.Service … -o publish-service` и `dotnet build installer/service` — служба и её MSI (11); в архив приложения она не входит.
+7. `softprops/action-gh-release@v2`: `tag_name` и `name` = имя тега, `files` = `WinMirroring-win-x64.zip`, `installer/bin/Release/WinMirroring-win-x64.msi` и `installer/service/bin/Release/WinMirroring-service-x64.msi`, `generate_release_notes: true`.
 
 Артефакты: **`WinMirroring-win-x64.zip`** (это же имя жёстко зашито в `GithubUpdater.AssetName` — им обновляется уже установленное приложение) и **`WinMirroring-win-x64.msi`** (первичная установка на устройство; автообновление MSI не использует). Принятый в репозитории порядок (по истории коммитов): поднять `<Version>` в `WinMirroring.App.csproj`, коммит «Release X.Y.Z: …» в `main`, тег `vX.Y.Z`, push.
 

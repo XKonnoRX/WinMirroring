@@ -39,11 +39,18 @@ public partial class App : IViewerControl
             UpdateKeepAwake();
         };
 
+        var secure = _services!.GetRequiredService<SecureDesktopCoordinator>();
+        secure.Watch(viewer.Session.PeerId);
         window.Closed += (_, _) =>
         {
             ForgetWaiting(window);
             _openViewers.Remove(window);
             _unusedSince.Remove(window);
+            if (_openViewers.All(v => v.Viewer.Session.PeerId != viewer.Session.PeerId))
+            {
+                secure.Unwatch(viewer.Session.PeerId);
+            }
+
             if (_activeView == viewer.StreamId)
             {
                 _activeView = 0;

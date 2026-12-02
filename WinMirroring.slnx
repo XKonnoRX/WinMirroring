@@ -7,6 +7,8 @@
     <Project Path="src/WinMirroring.Input/WinMirroring.Input.csproj" />
     <Project Path="src/WinMirroring.InputHost/WinMirroring.InputHost.csproj" />
     <Project Path="src/WinMirroring.Screen/WinMirroring.Screen.csproj" />
+    <Project Path="src/WinMirroring.Secure/WinMirroring.Secure.csproj" />
+    <Project Path="src/WinMirroring.Service/WinMirroring.Service.csproj" />
     <Project Path="src/WinMirroring.Shell/WinMirroring.Shell.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -15,6 +17,7 @@
     <Project Path="tests/WinMirroring.Core.Tests/WinMirroring.Core.Tests.csproj" />
     <Project Path="tests/WinMirroring.Input.Tests/WinMirroring.Input.Tests.csproj" />
     <Project Path="tests/WinMirroring.Screen.Tests/WinMirroring.Screen.Tests.csproj" />
+    <Project Path="tests/WinMirroring.Secure.Tests/WinMirroring.Secure.Tests.csproj" />
     <Project Path="tests/WinMirroring.Shell.Tests/WinMirroring.Shell.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

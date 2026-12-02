@@ -52,6 +52,16 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart('v')
           dotnet build installer/WinMirroring.Installer.wixproj -c Release -p:AppVersion=$version -p:PublishDir="$PWD\publish"
 
+      # The service that shows the UAC prompt, the lock screen and the sign-in screen to administrators: an exe and a
+      # per-machine MSI of its own. Never part of the zip, so the updater never touches it.
+      - name: Build the service and its installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          dotnet publish src/WinMirroring.Service/WinMirroring.Service.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:Version=$version -o publish-service
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build installer/service/WinMirroring.Service.Installer.wixproj -c Release -p:AppVersion=$version -p:PublishDir="$PWD\publish-service"
+
       - name: Create or update the release
         uses: softprops/action-gh-release@v2
         with:
@@ -60,4 +70,5 @@ jobs:
           files: |
             WinMirroring-win-x64.zip
             installer/bin/Release/WinMirroring-win-x64.msi
+            installer/service/bin/Release/WinMirroring-service-x64.msi
           generate_release_notes: true

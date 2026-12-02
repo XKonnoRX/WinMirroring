@@ -29,6 +29,7 @@ public sealed class HubUi
     private readonly IViewerControl _viewers;
     private readonly UiBridge _bridge;
     private readonly WinMirroring.Shell.ShellService _shell;
+    private readonly SecureDesktopCoordinator _secure;
 
     public HubUi(
         MirroringNode node,
@@ -39,8 +40,10 @@ public sealed class HubUi
         IViewerControl viewers,
         UiBridge bridge,
         RemoteGuard guard,
+        SecureDesktopCoordinator secure,
         WinMirroring.Shell.ShellService shell)
     {
+        _secure = secure;
         _guard = guard;
         _shell = shell;
         _node = node;
@@ -497,6 +500,9 @@ public sealed class HubUi
 
             case "remoteDesktop":
                 return _vm.RemoteDesktopTo(id);
+
+            case "secureDesktop":
+                return _secure.Open(id) ? $"Открываю экран UAC и входа {name}…" : $"{name} не сопряжено.";
 
             case "console":
                 return _vm.OpenConsoleOn(id);

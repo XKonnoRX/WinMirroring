@@ -197,6 +197,7 @@
 | `openSettings` | делегат `OpenSettings` = `App.ShowMainWindow` |
 | `copyAddress`, `openShare`, `remoteDesktop`, `ping`, `latency`, `peerLog`, `reconnect`*, `wake` | инструменты устройства (см. «Диагностика и инструменты») |
 | `console`, `consoleElevated` | `MainViewModel.OpenConsoleOn(id, elevated)` |
+| `secureDesktop` (с 1.0.88) | `SecureDesktopCoordinator.Open(id)` — окно «Экран UAC и входа» (11) |
 | `setRight`* (с 1.0.84) | `text` = имя права (`PeerRight`), `monitor` = `allow` / `deny` / иное (по умолчанию) → `PairedPeer.Permissions.Set`, `SaveSettings`, живое снятие: `ShellService.ApplySettings` + `ScreenStreamingService.ApplySettings`. Всегда переспрашивается через `RemoteGuard` (устройство, которым управляют, не должно тихо выдать себе больше прав по той же связи). См. 01, «Права по устройствам» |
 
 **Ограничения и запасные пути.** Неизвестная команда → «Непонятная команда: …». Отказ в `RemoteGuard` → «Отменено.».

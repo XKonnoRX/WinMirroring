@@ -94,6 +94,8 @@ export function Inspector({
                 <button className="btn" disabled={!device.online} onClick={() => run('consoleElevated')}>
                   Консоль администратора
                 </button>
+                {/* Not by `online`: with nobody signed in there the app is not running, and the service still is. */}
+                <button className="btn" onClick={() => run('secureDesktop')}>Экран UAC и входа</button>
                 <button className="btn" disabled={!device.host} onClick={() => run('remoteDesktop')}>Рабочий стол (RDP)</button>
                 <button className="btn" disabled={!device.host} onClick={() => run('copyAddress')}>Копировать IP</button>
                 <button className="btn" disabled={!device.online} onClick={() => run('latency')}>Проверить задержку</button>

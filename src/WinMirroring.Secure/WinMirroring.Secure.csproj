@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>WinMirroring.Secure</RootNamespace>
+    <Description>The link between an administrator's device and the WinMirroring service on another: what the UAC prompt, the lock screen and the sign-in screen are reached through.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WinMirroring.Core\WinMirroring.Core.csproj" />
+  </ItemGroup>
+
+</Project>

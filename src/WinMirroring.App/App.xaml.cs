@@ -551,6 +551,7 @@ public partial class App : Application
         services.AddSingleton<HubUi>();
         services.AddSingleton<SettingsUi>();
         services.AddSingleton<RemoteGuard>();
+        services.AddSingleton<SecureDesktopCoordinator>();
         services.AddSingleton<RemoteKeyboardWatcher>();
         services.AddSingleton<IViewerControl>(_ => this);
         services.AddSingleton<PanelUi>();
@@ -1056,6 +1057,7 @@ public partial class App : Application
 
         var windows = new List<Window?> { _fileTransfer, _controlPanel, _floatingMenu, _buttonEditor, _layoutWindow, _webPanel };
         windows.AddRange(_openViewers);
+        windows.AddRange(_services?.GetService<SecureDesktopCoordinator>()?.Windows ?? []);
         _mainWindow?.AllowClose();
         windows.Add(_mainWindow);
         foreach (var window in windows)

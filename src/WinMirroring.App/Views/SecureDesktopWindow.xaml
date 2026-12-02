@@ -1,0 +1,39 @@
+<Window x:Class="WinMirroring.App.Views.SecureDesktopWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Экран UAC и входа"
+        Width="1120" Height="720" MinWidth="560" MinHeight="380"
+        Background="#111827" Foreground="#E5E7EB"
+        WindowStartupLocation="CenterScreen">
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="10,8" LastChildFill="True">
+      <Button x:Name="SasButton" DockPanel.Dock="Right" Content="Ctrl+Alt+Del" Margin="8,0,0,0" IsEnabled="False"
+              Click="OnSecureAttention"
+              ToolTip="Нужно, только если Windows там просит нажать эти клавиши перед входом. Работает, если служба установлена с ALLOWSAS=1." />
+      <Button x:Name="TypeButton" DockPanel.Dock="Right" Content="Ввести" Margin="8,0,0,0" IsEnabled="False" Click="OnType"
+              ToolTip="Набирает этот текст там, где сейчас курсор, и стирает его здесь. Enter не нажимает." />
+      <PasswordBox x:Name="TypeText" DockPanel.Dock="Right" Width="170" MinHeight="30" VerticalContentAlignment="Center"
+                   Padding="6,4" IsEnabled="False" ToolTip="Пароль или другой текст для ввода на том экране" KeyDown="OnTypeKey" />
+      <TextBlock x:Name="StateText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#9CA3AF" />
+    </DockPanel>
+
+    <!-- Takes the keyboard while it has the focus: everything pressed here is pressed there. -->
+    <Border x:Name="Surface" Background="#0B1220" Focusable="True" FocusVisualStyle="{x:Null}">
+      <Grid>
+        <Image x:Name="Picture" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel x:Name="Note" MaxWidth="620" Margin="24" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <TextBlock x:Name="NoteTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+          <TextBlock x:Name="NoteText" Margin="0,10,0,0" Foreground="#9CA3AF" TextWrapping="Wrap" TextAlignment="Center" />
+          <WrapPanel x:Name="NoteButtons" Margin="0,16,0,0" HorizontalAlignment="Center">
+            <Button x:Name="RetryButton" Content="Попробовать снова" Margin="0,0,8,8" Click="OnRetry" />
+            <Button x:Name="ForgetButton" Content="Забыть прежнюю службу" Margin="0,0,8,8" Visibility="Collapsed" Click="OnForget" />
+            <Button x:Name="FingerprintButton" Content="Скопировать отпечаток" Margin="0,0,8,8" Click="OnCopyFingerprint"
+                    ToolTip="Отпечаток этого устройства: его вставляют в установщик службы на том компьютере" />
+            <Button x:Name="CommandButton" Content="Скопировать команду установки" Margin="0,0,0,8" Click="OnCopyCommand"
+                    ToolTip="Выполняется на том компьютере от администратора, в папке с WinMirroring-service-x64.msi" />
+          </WrapPanel>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </DockPanel>
+</Window>
