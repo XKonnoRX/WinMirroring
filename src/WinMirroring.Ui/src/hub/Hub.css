@@ -593,6 +593,29 @@
   padding: 0 8px;
 }
 
+/* The per-device rights: a label over its own three-way switch, one right under another. */
+.rights {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.right-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.right-label {
+  font-size: 12.5px;
+}
+
+.segment-sm .btn {
+  height: 26px;
+  font-size: 12px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

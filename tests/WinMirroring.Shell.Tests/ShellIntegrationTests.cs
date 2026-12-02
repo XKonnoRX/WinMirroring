@@ -6,6 +6,7 @@ using WinMirroring.Core;
 using WinMirroring.Core.Identity;
 using WinMirroring.Core.Network;
 using WinMirroring.Core.Pairing;
+using WinMirroring.Core.Settings;
 using WinMirroring.Core.Transport;
 using WinMirroring.Shell.Protocol;
 
@@ -115,6 +116,70 @@ public sealed class ShellIntegrationTests : IAsyncLifetime
         var reason = await run.Refused.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
         Assert.Contains("отказал", reason, StringComparison.Ordinal);
         Assert.False(shellB.HasConsolesHere);
+    }
+
+    /// <summary>
+    /// A device told no just for itself refuses, though commands are on and every other device may. Refused before
+    /// anyone is asked: being paired is not a standing invitation to put a console question on this device's screen.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceDeniedTheConsoleRefusesThoughCommandsAreOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b, shellA, shellB) = await ConnectAsync(allowThere: true, agreeThere: true, ct);
+        b.Settings.FindPairedById(a.Identity.Id)!.Permissions.Set(PeerRight.Console, false);
+
+        var console = shellA.Open(b.Identity.Id)!;
+        var run = Watch(console);
+
+        var reason = await run.Refused.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        Assert.Contains("не разрешено для этого устройства", reason, StringComparison.Ordinal);
+        Assert.Equal(0, Volatile.Read(ref _asked));
+        Assert.False(shellB.HasConsolesHere);
+    }
+
+    /// <summary>
+    /// And a device given the console opens one though the this-device switch is off — the whole point of per-device
+    /// rights, for one device kept to look after the others while commands stay off for everybody else.
+    /// </summary>
+    [Fact]
+    public async Task ADeviceGrantedTheConsoleOpensThoughTheSwitchIsOff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b, shellA, _) = await ConnectAsync(allowThere: false, agreeThere: true, ct);
+        b.Settings.FindPairedById(a.Identity.Id)!.Permissions.Set(PeerRight.Console, true);
+
+        var console = shellA.Open(b.Identity.Id)!;
+        var run = Watch(console);
+        await run.Opened.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+
+        Assert.True(console.Run("Write-Output 'разрешено именно этому устройству'"));
+        Assert.Equal(0, await run.Done.Task.WaitAsync(TimeSpan.FromSeconds(30), ct));
+        Assert.Contains(run.Lines, line => line.Contains("разрешено именно этому устройству", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Taking a device's console right away closes the console it already has, the same moment and for the same
+    /// reason the this-device switch does — the right is checked live, not only when a console is opened.
+    /// </summary>
+    [Fact]
+    public async Task TakingTheConsoleRightAwayClosesAnOpenConsole()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (a, b, shellA, shellB) = await ConnectAsync(allowThere: true, agreeThere: true, ct);
+
+        var console = shellA.Open(b.Identity.Id)!;
+        var run = Watch(console);
+        await run.Opened.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        Assert.True(console.Run("Start-Sleep -Seconds 30"));
+        Assert.Equal(1, shellB.ConsolesHere);
+
+        b.Settings.FindPairedById(a.Identity.Id)!.Permissions.Set(PeerRight.Console, false);
+        shellB.ApplySettings();
+
+        Assert.Equal(0, shellB.ConsolesHere);
+        var reason = await run.Refused.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        Assert.Contains("не разрешено для этого устройства", reason, StringComparison.Ordinal);
     }
 
     /// <summary>

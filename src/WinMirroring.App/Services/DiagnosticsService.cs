@@ -89,6 +89,20 @@ public sealed class DiagnosticsService
 
     private async Task AnswerAsync(PeerSession session, LogRequestMessage request)
     {
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.FetchLog))
+        {
+            try
+            {
+                await session.SendControlAsync(new LogResponseMessage(request.RequestId, string.Empty, string.Empty, "получение журнала запрещено на этом устройстве")).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException)
+            {
+                _logger.LogDebug("Log refusal not sent to {Peer}: {Message}", session.PeerName, ex.Message);
+            }
+
+            return;
+        }
+
         LogResponseMessage response;
         try
         {

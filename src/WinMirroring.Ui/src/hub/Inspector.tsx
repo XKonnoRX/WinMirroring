@@ -157,6 +157,45 @@ export function Inspector({
               </section>
             )}
 
+            {device.permissions.length > 0 && (
+              <section>
+                <h3>Права</h3>
+                <p className="inspector-note">
+                  Что этому устройству разрешено делать здесь. «По умолчанию» берёт значение из общих настроек этого
+                  устройства; «Можно» и «Нельзя» решают за него, что бы в настройках ни стояло.
+                </p>
+                <div className="rights">
+                  {device.permissions.map((right) => (
+                    <div className="right-row" key={right.key}>
+                      <span className="right-label">{right.label}</span>
+                      <div className="segment segment-sm">
+                        {([
+                          ['default', 'По умолчанию', null],
+                          ['allow', 'Можно', true],
+                          ['deny', 'Нельзя', false],
+                        ] as const).map(([value, text, choice]) => (
+                          <button
+                            key={value}
+                            className={`btn${right.override === choice ? ' btn-accent' : ''}`}
+                            onClick={() => onCommand('setRight', { deviceId: device.id, monitor: value, text: right.key })}
+                            title={
+                              choice === null
+                                ? right.effective
+                                  ? 'Сейчас по умолчанию — можно'
+                                  : 'Сейчас по умолчанию — нельзя'
+                                : undefined
+                            }
+                          >
+                            {text}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             <section>
               <h3>Устройство</h3>
               {device.canUpdate && (

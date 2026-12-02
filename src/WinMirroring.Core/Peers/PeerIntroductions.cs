@@ -161,7 +161,7 @@ public sealed class PeerIntroductions
 
     private void Record(PeerSession session, List<VouchedPeer>? peers)
     {
-        if (peers is null || !IsTrusted(session))
+        if (peers is null || !IsTrusted(session) || !_settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Introduce))
         {
             return;
         }
@@ -210,7 +210,7 @@ public sealed class PeerIntroductions
 
     private async Task HandleRelayAsync(PeerSession session, VouchRelayMessage relay)
     {
-        if (!IsTrusted(session) || !IsUsable(relay.Peer))
+        if (!IsTrusted(session) || !_settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Introduce) || !IsUsable(relay.Peer))
         {
             return;
         }

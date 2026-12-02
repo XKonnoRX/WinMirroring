@@ -167,9 +167,9 @@ public sealed partial class ScreenStreamingService
     /// <summary>Returns null when the second monitor is up, else the reason.</summary>
     private async Task<string?> TryExtendLockedAsync(PeerSession session, DisplayExtendRequestMessage request)
     {
-        if (!_node.Settings.Screen.AllowViewing)
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.SecondMonitor))
         {
-            return "просмотр экрана запрещён на этом устройстве";
+            return "второй монитор запрещён для этого устройства";
         }
 
         if (ExtendedTo is { } current)

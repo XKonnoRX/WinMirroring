@@ -89,8 +89,25 @@ const device = (over: Record<string, unknown>) => ({
   canWake: false,
   route: 'локальная сеть',
   alsoAt: [],
+  permissions: [],
   ...over,
 })
+
+const sampleRights = [
+  ['ViewScreen', 'Смотреть экран', null, true],
+  ['ControlInput', 'Управлять мышью и клавиатурой', true, true],
+  ['SecondMonitor', 'Делать второй монитор', null, true],
+  ['PlaySound', 'Играть здесь свой звук', null, true],
+  ['CaptureSound', 'Забирать звук этого устройства', false, false],
+  ['Microphone', 'Присылать микрофон', null, false],
+  ['Clipboard', 'Буфер обмена', null, true],
+  ['TransferFiles', 'Передавать файлы', null, true],
+  ['FetchLog', 'Забирать журнал', null, true],
+  ['Console', 'Открывать консоль', true, true],
+  ['ElevatedConsole', 'Консоль администратора', null, false],
+  ['Update', 'Обновлять это устройство', null, true],
+  ['Introduce', 'Знакомить с новыми устройствами', null, true],
+].map(([key, label, override, effective]) => ({ key, label, override, effective }))
 
 const sample = {
   self: 'self',
@@ -120,6 +137,7 @@ const sample = {
       canUpdate: true,
       version: '1.0.12',
       alsoAt: ['100.119.58.45 — Tailscale'],
+      permissions: sampleRights,
       monitors: [{ key: 'tab-1', label: 'Монитор 1 · основной', size: '1920×1280', width: 1920, height: 1280, left: 0, top: 0, primary: true }],
     }),
     device({ id: 'pc', name: 'Домашний ПК', online: false, state: 'не на связи', version: null, hasVirtualDisplay: null, canWake: true, route: null }),

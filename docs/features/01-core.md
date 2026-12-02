@@ -336,7 +336,7 @@
 
 **Как устроено.** `src/WinMirroring.Core/Peers/PeerIntroductions.cs`.
 - При `SessionReady` каждая сторона шлёт `vouch` со списком своих сопряжённых (кроме адресата): id, имя, отпечаток, порты, последние адреса. Сообщение без `IsReply` получает ответный список; при изменении списка сопряжённых всем готовым сессиям уходит обновление с `IsReply = true`.
-- Принимается только от взаимно сопряжённого пира в `Ready` (`IsTrusted`). Новый список пира заменяет прежний; уже сопряжённые и собственная запись отбрасываются. При закрытии сессии всё, что известно через неё, удаляется. `Snapshot()`, `TryGet`, событие `Changed`.
+- Принимается только от взаимно сопряжённого пира в `Ready` (`IsTrusted`) и, с 1.0.84, которому разрешено право `Introduce` (`HandleRelayAsync` и `Record` проверяют `_settings.IsAllowed(session.PeerId, Introduce)`; умолчание — `true`, см. «Права по устройствам»). Новый список пира заменяет прежний; уже сопряжённые и собственная запись отбрасываются. При закрытии сессии всё, что известно через неё, удаляется. `Snapshot()`, `TryGet`, событие `Changed`.
 - `TrustAsync(peerId)`: `PeerSessionManager.Trust(…, awaitingTheirs: true)` закрепляет отпечаток (запись в `PairedPeers`, адреса; открытая неготовая сессия с этим устройством закрывается с причиной `trusted`, чтобы переподключение пришло уже `Ready`), затем посреднику уходит `vouch-relay(ToPeerId, собственная запись)`. Новая запись помечается `PairedPeer.AwaitingTheirTrust = true`: дальняя сторона о нас ещё не знает. Пометка снимается первой же сессией `Ready` с этим устройством (и обычным сопряжением подтверждением); уже существующая запись с тем же отпечатком от повторного доверия ждущей не становится.
 - Посредник пересылает `vouch-relay` дальше только по правилу `MayPassOn`: отправитель и адресат оба сопряжены с ним, адресат — не сам отправитель, а запись — собственная запись отправителя (id и отпечаток совпадают с сессией). Адресат, получив реле от сопряжённого пира, доверяет записанному устройству (`Trust(…, awaitingTheirs: false)`: отправитель реле доверился первым, так что сопряжение уже взаимное).
 
@@ -491,7 +491,7 @@
 
 Все классы — в `src/WinMirroring.Core/Settings/`. Ядро само читает только идентичность, порты, интерфейсы, `PinConnectionsToInterface`, `FindPeersOnTailscale`, ручные адреса, `PairedPeers` и `Power`; остальное хранится для других модулей.
 
-**`AppSettings`** (`AppSettings.cs`). Методы `FindPairedById`, `FindPairedByFingerprint` (без учёта регистра).
+**`AppSettings`** (`AppSettings.cs`). Методы `FindPairedById`, `FindPairedByFingerprint` (без учёта регистра), `IsAllowed(peerId, right)` и `DefaultOf(right)` — права по устройствам, см. ниже.
 
 | Свойство | По умолчанию | Смысл |
 |---|---|---|
@@ -532,6 +532,39 @@
 | `LastKnownAddresses` | `[]` | до 5 последних IPv4, новые первыми |
 | `HardwareAddress` | `""` | MAC адаптера, через который устройство последний раз подключалось по локальной сети; нужен для пробуждения |
 | `WakeBroadcast` | `""` | широковещательный адрес той сети |
+| `Permissions` | `new PeerPermissions()` | права именно этого устройства, где они отличаются от общих настроек (см. ниже); пусто — всё по умолчанию, как было до появления прав |
+
+### Права по устройствам (`PeerRight`, `PeerPermissions`, с 1.0.84)
+
+Что именно разрешено отдельному сопряжённому устройству, решается на той стороне, которая будет делать действие, и отдельно для каждого устройства. Это для удалённого администрирования: одному устройству, которое следит за остальными, дают консоль и прочее, а семейному ноутбуку — только экран.
+
+**`PeerRight`** (`Settings/PeerRight.cs`) — перечисление прав, по порядку показа. Хранится **по имени**, не по номеру, так что порядок можно менять, ничего не переписывая: `ViewScreen`, `ControlInput`, `SecondMonitor`, `PlaySound`, `CaptureSound`, `Microphone`, `Clipboard`, `TransferFiles`, `FetchLog`, `Console`, `ElevatedConsole`, `Update`, `Introduce`.
+
+**`PeerPermissions`** (там же) — словарь `Rights: { имя права → bool }` без учёта регистра (переобёртывается в сеттере, чтобы регистр не терялся при загрузке и для файла, написанного вручную при установке). `Of(right)` → `true`/`false`/`null` (следовать умолчанию), `Set(right, bool?)` (null убирает запись), `Clone()`.
+
+**`AppSettings.IsAllowed(peerId, right)`** = собственный ответ устройства, если он есть (`FindPairedById(peerId)?.Permissions.Of(right)`), иначе `DefaultOf(right)`. Так устройство без собственных прав ведёт себя ровно как раньше, а администраторскому можно **выдать** право сверх умолчания (консоль по умолчанию выключена — именно её дают доверенному устройству). Неизвестный `peerId` получает умолчание.
+
+**`DefaultOf(right)`** — что право значит для устройства без своего ответа, то есть соответствующая общая настройка:
+
+| Право | Умолчание | Где проверяется |
+|---|---|---|
+| `ViewScreen` | `Screen.AllowViewing` | `ScreenStreamingService.HandleRequestAsync`, `ApplySettings` |
+| `ControlInput` | `Screen.AllowControl` | `ScreenSource` (мышь/клавиатура/окна), `InputSharingService.TakeControl` |
+| `SecondMonitor` | `Screen.AllowViewing` | `ScreenStreamingService.Display.TryExtendLockedAsync` |
+| `PlaySound` | `Audio.ReceiveEnabled` | `AudioService.StartIncoming` |
+| `CaptureSound` | `Audio.SendEnabled` | `AudioService.OnRouteRequest` |
+| `Microphone` | `Audio.AcceptMicrophone` | `AudioService.Microphone` |
+| `Clipboard` | `Clipboard.Enabled` | `ClipboardSyncService` |
+| `TransferFiles` | `true` | `ClipboardSyncService.OnFileFrameAsync`, `PeerFilesService.TakeToOpenAsync` |
+| `FetchLog` | `true` | `DiagnosticsService.AnswerAsync` |
+| `Console` | `Shell.AllowCommands` | `ShellService.ConsoleRefusal` |
+| `ElevatedConsole` | `Shell.AllowElevatedCommands` | `ShellService.ConsoleRefusal`, `AnyoneMayElevate` |
+| `Update` | `true` | `PeerFilesService.TakeUpdateAsync` |
+| `Introduce` | `true` | `PeerIntroductions.HandleRelayAsync`, `Record` |
+
+Меняется в интерфейсе «Устройства» (раздел «Права» в боковой панели, команда моста `setRight`, см. 07 и 08) и может быть проставлено заранее при установке через MSI. Снятие права — живое: `ShellService.ApplySettings` и `ScreenStreamingService.ApplySettings` закрывают то, что устройству больше не разрешено, не дожидаясь следующего запроса.
+
+**Тесты.** `PeerPermissionsTests` (ядро: умолчания, запрет поверх разрешающего умолчания, разрешение сверх запрещающего, сброс к умолчанию, общий переключатель двигает только устройства без своего ответа, неизвестное устройство, сохранение и загрузка без учёта регистра). `ShellIntegrationTests`: `ADeviceDeniedTheConsoleRefusesThoughCommandsAreOn`, `ADeviceGrantedTheConsoleOpensThoughTheSwitchIsOff`, `TakingTheConsoleRightAwayClosesAnOpenConsole`.
 
 **`InputSettings`** (`InputSettings.cs`).
 

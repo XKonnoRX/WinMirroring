@@ -77,4 +77,34 @@ public sealed class AppSettings
 
     public PairedPeer? FindPairedByFingerprint(string fingerprint) =>
         PairedPeers.FirstOrDefault(p => string.Equals(p.Fingerprint, fingerprint, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether the device <paramref name="peerId"/> may do <paramref name="right"/> here. Its own allow/deny for
+    /// that right if it has one (see <see cref="PairedPeer.Permissions"/>), otherwise the default: the matching
+    /// this-device setting, so a device with nothing set is treated exactly as it was before per-device rights.
+    ///
+    /// A device can be given a right the default withholds — the point of it, for one kept to look after the
+    /// others: the console is off by default, and a paired administrator device is the one allowed it.
+    /// </summary>
+    public bool IsAllowed(string peerId, PeerRight right) =>
+        FindPairedById(peerId)?.Permissions.Of(right) ?? DefaultOf(right);
+
+    /// <summary>What a right means for a device that has not been given its own answer: the this-device setting behind it.</summary>
+    public bool DefaultOf(PeerRight right) => right switch
+    {
+        PeerRight.ViewScreen => Screen.AllowViewing,
+        PeerRight.ControlInput => Screen.AllowControl,
+        PeerRight.SecondMonitor => Screen.AllowViewing,
+        PeerRight.PlaySound => Audio.ReceiveEnabled,
+        PeerRight.CaptureSound => Audio.SendEnabled,
+        PeerRight.Microphone => Audio.AcceptMicrophone,
+        PeerRight.Clipboard => Clipboard.Enabled,
+        PeerRight.TransferFiles => true,
+        PeerRight.FetchLog => true,
+        PeerRight.Console => Shell.AllowCommands,
+        PeerRight.ElevatedConsole => Shell.AllowElevatedCommands,
+        PeerRight.Update => true,
+        PeerRight.Introduce => true,
+        _ => false,
+    };
 }

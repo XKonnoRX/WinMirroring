@@ -237,6 +237,7 @@ internal sealed class ScreenSource : IAsyncDisposable
 
     private ScreenSource(MirroringNode node, PeerSession session, uint streamId, StreamKind kind, WgcCapture capture, MonitorDescription? monitor, nint window, string title, ScreenSettings settings, bool useVideo, bool sendsPointer, ILogger logger)
     {
+        _node = node;
         Session = session;
         StreamId = streamId;
         Kind = kind;
@@ -284,7 +285,12 @@ internal sealed class ScreenSource : IAsyncDisposable
 
     private VideoFormat Format => PreferHevc && !_hevcFailed ? VideoFormat.Hevc : VideoFormat.H264;
 
+    private readonly MirroringNode _node;
+
     public PeerSession Session { get; }
+
+    /// <summary>Whether the device this stream is shown to may move the cursor and type here (see PeerRight.ControlInput).</summary>
+    private bool Controls => _node.Settings.IsAllowed(Session.PeerId, WinMirroring.Core.Settings.PeerRight.ControlInput);
 
     public uint StreamId { get; }
 
@@ -320,7 +326,7 @@ internal sealed class ScreenSource : IAsyncDisposable
         Title,
         Kind == StreamKind.Monitor ? MonitorIndex : 0,
         Kind switch { StreamKind.Monitor => DisplayCatalog.Monitors().Count, StreamKind.Display => 1, _ => 0 },
-        _settings.AllowControl,
+        Controls,
         Kind == StreamKind.Window && IsIconic(Window),
         Kind == StreamKind.Window ? WindowScalePercent(Window) : 100,
         Codec,
@@ -332,7 +338,7 @@ internal sealed class ScreenSource : IAsyncDisposable
     /// <summary>Viewer side runs a copy of the window: carry out a command on this device's real window.</summary>
     public void OnWindowCommand(WindowCommand command)
     {
-        if (Kind != StreamKind.Window)
+        if (Kind != StreamKind.Window || !Controls)
         {
             return;
         }
@@ -563,7 +569,7 @@ internal sealed class ScreenSource : IAsyncDisposable
 
     public void OnPointer(PointerAction action, MouseButton button, float x, float y, int wheel)
     {
-        if (!_settings.AllowControl || !TryMapToScreen(x, y, out var point))
+        if (!Controls || !TryMapToScreen(x, y, out var point))
         {
             return;
         }
@@ -601,7 +607,7 @@ internal sealed class ScreenSource : IAsyncDisposable
 
     public void OnTouch(byte action, byte contact, float x, float y)
     {
-        if (!_settings.AllowControl || !TryMapToScreen(x, y, out var point))
+        if (!Controls || !TryMapToScreen(x, y, out var point))
         {
             return;
         }
@@ -669,7 +675,7 @@ internal sealed class ScreenSource : IAsyncDisposable
             RemoteInputTracker.NoteKey();
         }
 
-        if (_settings.AllowControl)
+        if (Controls)
         {
             _injector.Key(virtualKey, scanCode, up, extended);
         }
@@ -677,7 +683,7 @@ internal sealed class ScreenSource : IAsyncDisposable
 
     public void OnText(string text)
     {
-        if (_settings.AllowControl && text.Length > 0)
+        if (Controls && text.Length > 0)
         {
             _injector.TypeText(text);
         }

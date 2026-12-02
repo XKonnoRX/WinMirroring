@@ -360,7 +360,7 @@ public sealed partial class ClipboardSyncService : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
-        if (!_node.Settings.Clipboard.Enabled)
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Clipboard))
         {
             return ValueTask.CompletedTask;
         }
@@ -461,7 +461,7 @@ public sealed partial class ClipboardSyncService : IAsyncDisposable
 
     private ValueTask OnFileFrameAsync(PeerSession session, ReadOnlyMemory<byte> payload, CancellationToken ct)
     {
-        if (payload.IsEmpty)
+        if (payload.IsEmpty || !_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.TransferFiles))
         {
             return ValueTask.CompletedTask;
         }

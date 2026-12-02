@@ -12,7 +12,7 @@
 
 **Два устройства не шлют звук друг другу сами.** `AudioRouting.ShouldYield`: выбранный пользователем маршрут не уступает никогда; автоматический уступает выбранному всегда; из двух автоматических побеждает более новый, а при старте с разницей меньше 1,5 с (`SimultaneousWindow`) уступает устройство с бо́льшим идентификатором. Обе стороны считают одно и то же с переставленными возрастами, поэтому уступает ровно одна. Уступка запоминается в `_yielded` вместе с «поколением» причины (`_generation`, растёт при новом управлении или новом просмотре — новая причина может забрать звук обратно) и снимается через 1 с (`YieldHold`) после того, как встречный поток закончился.
 
-**Настройки** (`AudioSettings`, `src/WinMirroring.Core/Settings/MediaSettings.cs`): `SendEnabled` (true) — вообще отдавать звук; `FollowInput` (true) — за управлением; `FollowScreenViewer` (true) — за просмотром экрана; `PinnedTargetId` ("") — «всегда на …».
+**Настройки** (`AudioSettings`, `src/WinMirroring.Core/Settings/MediaSettings.cs`): `SendEnabled` (true) — вообще отдавать звук (умолчание права `CaptureSound`: с 1.0.84 `OnRouteRequest` добавляет просящего в `_listeners`, только если `IsAllowed(session.PeerId, CaptureSound)`, см. 01); `FollowInput` (true) — за управлением; `FollowScreenViewer` (true) — за просмотром экрана; `PinnedTargetId` ("") — «всегда на …».
 
 **Сообщения.** `AudioRouteRequestMessage(Listen, Refuse)` — просьба/отказ/«решай сам» от другого устройства; `AudioStartMessage(StreamId, Key, Codec, SampleRate, Channels, FrameMs, Automatic)` и `AudioStopMessage(StreamId)` — начало и конец потока.
 
@@ -24,7 +24,7 @@
 
 **Как устроено.** `AudioService.SetIncomingChoiceAsync(peerId, IncomingSoundChoice)` меняет `_listeningTo`/`_refusing` и шлёт `AudioRouteRequestMessage`; `IncomingChoice(peerId)`, `IsReceivingFrom(peerId)` — для интерфейса. В приложении это `MainViewModel.SetSoundHereAsync`, `ToggleSoundHereAsync`, `SendSoundTo`, `KeepSoundHere` (`src/WinMirroring.App/ViewModels/MainViewModel.Quick.cs`): кнопки «Звук {устройство} играет здесь», «Звук этого устройства — на {устройство}», «Звук этого устройства — только здесь» в меню окна просмотра, пункты трея и панели управления. При выключенном приёме (`ReceiveEnabled = false`) каждому, кто начал слать, уходит отказ (`RefuseBecauseReceivingIsOff`), а при включении отказ отзывается.
 
-**Настройки.** `AudioSettings.ReceiveEnabled` (true).
+**Настройки.** `AudioSettings.ReceiveEnabled` (true) — умолчание права `PlaySound`; с 1.0.84 `StartIncoming` принимает поток, только если `IsAllowed(session.PeerId, PlaySound)` (см. 01).
 
 ### Захват звука
 
@@ -76,7 +76,7 @@
 
 **Кабель Steam искажает.** `Steam Streaming Microphone` не преобразует формат, а передаёт байты как есть, и по умолчанию его концы настроены по-разному: играющий — 48 кГц стерео, записывающий — 44,1 кГц моно. Измерено на ПК разработки: тон 440 Гц, сыгранный в него, записывается как 202,1 Гц кусками. Монопольная подача в формате записывающего конца и монопольная запись в формате играющего не помогли (первая даёт звук с паузами, вторая — тишину). Поэтому `MicrophoneOutput.List()` сравнивает форматы двух концов (`EndsDiffer`) и помечает такой кабель `Distorts`; сам он не выбирается, вручную — можно, и страница настроек пишет, что с ним не так. Если в настройках звука Windows выставить обоим концам одинаковые частоту и число каналов, пометка снимается.
 
-**Настройки.** `AudioSettings.AcceptMicrophone` (true) — принимать микрофон других устройств; `AudioSettings.MicrophoneOutput` ("") — id или имя выхода, пусто = искать кабель. В интерфейсе: «Параметры → Звук → Микрофон другого устройства» (`audio.acceptMic`, `audio.micOutput`, список `micOutputs`, пояснение `micNote`). Включение — в боковой панели у устройства: «Мой микрофон — туда» (`panel.command microphone` → `HubUi` → `MainViewModel.ToggleMicrophoneAsync`); если нажатие пришло с другого устройства, включение переспрашивается (`RemoteGuard`), выключение — нет.
+**Настройки.** `AudioSettings.AcceptMicrophone` (true) — принимать микрофон других устройств (умолчание права `Microphone`; с 1.0.84 и предложение микрофона, и приём проверяются через `IsAllowed(session.PeerId, Microphone)`, см. 01); `AudioSettings.MicrophoneOutput` ("") — id или имя выхода, пусто = искать кабель. В интерфейсе: «Параметры → Звук → Микрофон другого устройства» (`audio.acceptMic`, `audio.micOutput`, список `micOutputs`, пояснение `micNote`). Включение — в боковой панели у устройства: «Мой микрофон — туда» (`panel.command microphone` → `HubUi` → `MainViewModel.ToggleMicrophoneAsync`); если нажатие пришло с другого устройства, включение переспрашивается (`RemoteGuard`), выключение — нет.
 
 **Сообщения.** `MicrophoneOfferMessage` (`mic-offer`), `MicrophoneAnswerMessage(Accepted, Device, Reason)` (`mic-answer`; причины `off`, `no-device`), `AudioStartMessage(..., Microphone: true)`, `AudioStopMessage`, `AudioLossReportMessage`.
 

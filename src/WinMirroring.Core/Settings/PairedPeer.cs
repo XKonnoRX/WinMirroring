@@ -39,6 +39,14 @@ public sealed class PairedPeer
 
     public string WakeBroadcast { get; set; } = string.Empty;
 
+    /// <summary>
+    /// What this device is allowed to do here, where it differs from the default (see <see cref="PeerRight"/> and
+    /// <see cref="AppSettings.IsAllowed"/>). Empty means every right follows the default, which is how a device
+    /// paired before per-device rights existed behaves. Set by the owner here, and able to be put in place at
+    /// install time for a device looked after from afar.
+    /// </summary>
+    public PeerPermissions Permissions { get; set; } = new();
+
     public void RememberAddress(string address, int keep = 5)
     {
         LastKnownAddresses.Remove(address);

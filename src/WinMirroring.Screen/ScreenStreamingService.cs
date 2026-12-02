@@ -251,7 +251,7 @@ public sealed partial class ScreenStreamingService : IAsyncDisposable
         var settings = _node.Settings.Screen;
         foreach (var source in _sources.Values.ToList())
         {
-            if (!settings.AllowViewing && source.Kind == StreamKind.Monitor)
+            if (!_node.Settings.IsAllowed(source.Session.PeerId, WinMirroring.Core.Settings.PeerRight.ViewScreen) && source.Kind == StreamKind.Monitor)
             {
                 _logger.LogInformation("Viewing was forbidden here; {Peer} stops being shown {Title}", source.Session.PeerName, source.Title);
                 _ = StopSourceAsync(source.StreamId, ViewingForbidden);
@@ -568,7 +568,7 @@ public sealed partial class ScreenStreamingService : IAsyncDisposable
     {
         try
         {
-            if (!_node.Settings.Screen.AllowViewing)
+            if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.ViewScreen))
             {
                 await session.SendControlAsync(new ScreenStopMessage(request.StreamId, ViewingForbidden)).ConfigureAwait(false);
                 return;

@@ -236,7 +236,7 @@ public sealed partial class AudioService
         {
             var settings = _node.Settings.Audio;
             MicrophoneAnswerMessage answer;
-            if (!settings.AcceptMicrophone)
+            if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Microphone))
             {
                 answer = new MicrophoneAnswerMessage(false, Reason: MicrophoneOff);
             }
@@ -271,7 +271,7 @@ public sealed partial class AudioService
     /// <summary>The microphone of another device starts arriving: into the cable, not the speakers.</summary>
     private void StartIncomingMicrophone(PeerSession session, AudioStartMessage start)
     {
-        if (!_node.Settings.Audio.AcceptMicrophone)
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Microphone))
         {
             return; // it was told so when it asked; one that sends anyway is not played
         }

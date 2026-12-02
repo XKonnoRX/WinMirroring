@@ -76,6 +76,15 @@ public sealed partial class InputSharingService
 
     private void TakeControl(PeerSession session, ControlledState state, InputEvent evt)
     {
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.ControlInput))
+        {
+            // No gate used to stand here: a paired device could type and click on this one whatever the settings
+            // said. Now it may be told no, per device. The other side is asked to take its input back, so its
+            // cursor returns to it rather than sitting dead on an edge.
+            _logger.LogInformation("{Peer} tried to take control, which is not allowed for it", session.PeerName);
+            _ = session.SendControlAsync(new Core.Messages.InputReleaseRequestMessage());
+            return;
+        }
         // Onto the named monitor, or along the whole desktop; never into a gap where no monitor is.
         var monitors = MonitorCatalog.Current;
         var area = monitors.Find(evt.Monitor)?.Bounds ?? VirtualScreen.Current;

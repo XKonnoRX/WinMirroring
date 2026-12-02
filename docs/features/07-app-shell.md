@@ -173,7 +173,7 @@
 
 Событие `hub.changed` — при `LayoutChanged`, `MonitorsChanged`, `FocusChanged`, `DeviceInfoService.Changed`, `Introductions.Changed`, `Peers.Changed`, `SessionReady`, `SessionClosed`, `ScreenStreamingService.SourcesChanged`, после добавления или удаления адреса. Событие `hub.openSettings` шлёт `App.ShowMainWindow`.
 
-Снимок: `self`, `inputFocus`, `ownSound`, `network`, `manualAddresses[]`, `cells[]`, `placements[]`, `devices[]`. Устройство (`DeviceDto`): `id`, `name`, `isThisDevice`, `paired`, `online`, `state`, `address`, `host`, `rtt`, `fingerprint`, `lastError`, `version`, `canUpdate`, `monitors[]` (`key`, `label`, `size`, `width`, `height`, `left`, `top`, `primary`), `hasVirtualDisplay`, `sound` (`here`: `always|never|auto`, `playing`, `sentTo`), `shownMonitor`, `introducedBy`. В список входят: это устройство, все из `node.Peers`, и известные только через сопряжённое устройство (`node.Introductions`, состояние «известно через …»). Для неподключённого устройства мониторы берутся из запомненных в раскладке (`KeptMonitors`).
+Снимок: `self`, `inputFocus`, `ownSound`, `network`, `manualAddresses[]`, `cells[]`, `placements[]`, `devices[]`. Устройство (`DeviceDto`): `id`, `name`, `isThisDevice`, `paired`, `online`, `state`, `address`, `host`, `rtt`, `fingerprint`, `lastError`, `version`, `canUpdate`, `monitors[]` (`key`, `label`, `size`, `width`, `height`, `left`, `top`, `primary`), `hasVirtualDisplay`, `sound` (`here`: `always|never|auto`, `playing`, `sentTo`), `shownMonitor`, `introducedBy`, `canWake`, `route`, `alsoAt[]`, `permissions[]` (`key`, `label`, `override`: `true`/`false`/`null`, `effective`; пусто, если устройство не сопряжено — см. 01, «Права по устройствам»). В список входят: это устройство, все из `node.Peers`, и известные только через сопряжённое устройство (`node.Introductions`, состояние «известно через …»). Для неподключённого устройства мониторы берутся из запомненных в раскладке (`KeptMonitors`).
 
 Команды `hub.command` (звёздочка — с другого устройства переспрашивается через `RemoteGuard`):
 
@@ -197,6 +197,7 @@
 | `openSettings` | делегат `OpenSettings` = `App.ShowMainWindow` |
 | `copyAddress`, `openShare`, `remoteDesktop`, `ping`, `latency`, `peerLog`, `reconnect`*, `wake` | инструменты устройства (см. «Диагностика и инструменты») |
 | `console`, `consoleElevated` | `MainViewModel.OpenConsoleOn(id, elevated)` |
+| `setRight`* (с 1.0.84) | `text` = имя права (`PeerRight`), `monitor` = `allow` / `deny` / иное (по умолчанию) → `PairedPeer.Permissions.Set`, `SaveSettings`, живое снятие: `ShellService.ApplySettings` + `ScreenStreamingService.ApplySettings`. Всегда переспрашивается через `RemoteGuard` (устройство, которым управляют, не должно тихо выдать себе больше прав по той же связи). См. 01, «Права по устройствам» |
 
 **Ограничения и запасные пути.** Неизвестная команда → «Непонятная команда: …». Отказ в `RemoteGuard` → «Отменено.».
 
@@ -258,7 +259,7 @@
 **Что делает.** Действие, способное отрезать это устройство от того, кто им управляет удалённо, сначала переспрашивается окном на том мониторе, где указатель. Сидящего за устройством не спрашивают.
 
 **Как устроено.** `Services/RemoteGuard.cs`: `IsRemote = RemoteInputTracker.ActiveWithin(4000 мс) || InputSharingService.IsBeingControlled`. `ConfirmAsync(what, why, yes)`: модальное окно «WinMirroring — подтверждение», кнопка по умолчанию «Отмена»; кнопка подтверждения активируется через `ArmAfter = 1 с`; без ответа через `GiveUpAfter = 30 с` — отмена. Вопрос и ответ пишутся в журнал.
-Применяется: выход из трея; `hub.command` `controlInput`, `secondMonitor`, `becomeSecondMonitor`, `updateDevice`, `reconnect`, `microphone` (только включение), `removeAddress`; `settings.set` (четыре ключа выше); `settings.command` `applyNetwork`, `addFirewall`, `adminNoPrompt`, `adminPrompt`, `restartElevated`, `installVirtualDisplay`, `stopSource`.
+Применяется: выход из трея; `hub.command` `controlInput`, `secondMonitor`, `becomeSecondMonitor`, `updateDevice`, `reconnect`, `microphone` (только включение), `removeAddress`, `setRight` (всегда); `settings.set` (четыре ключа выше); `settings.command` `applyNetwork`, `addFirewall`, `adminNoPrompt`, `adminPrompt`, `restartElevated`, `installVirtualDisplay`, `stopSource`.
 
 **Ограничения и запасные пути.** Нет диспетчера — ответ «нет». Ключи `shell.allowCommands` / `shell.allowElevatedCommands` в списке защищаемых отсутствуют.
 
@@ -334,7 +335,7 @@
 
 **Как устроено.**
 - Состояние функций: `FeatureHealth.Snapshot` → `settings.get.health[]` и `MainViewModel.FeatureStatuses` (старое окно).
-- Журнал соседа (`Services/DiagnosticsService.cs`, команда `peerLog`): `LogRequestMessage(id)` по сессии, ожидание 20 с; отвечающая сторона шлёт последние `MaxLogBytes = 2 МБ` самого свежего `app-*.log`; файл сохраняется в `%LocalAppData%\WinMirroring\remote-logs\<имя>-<yyyyMMdd-HHmmss>.log` и выделяется в Проводнике. Отвечают только сессии в состоянии Ready.
+- Журнал соседа (`Services/DiagnosticsService.cs`, команда `peerLog`): `LogRequestMessage(id)` по сессии, ожидание 20 с; отвечающая сторона шлёт последние `MaxLogBytes = 2 МБ` самого свежего `app-*.log`; файл сохраняется в `%LocalAppData%\WinMirroring\remote-logs\<имя>-<yyyyMMdd-HHmmss>.log` и выделяется в Проводнике. Отвечают только сессии в состоянии Ready. С 1.0.84 `AnswerAsync` проверяет право `FetchLog` по устройству (умолчание `true`): при запрете — `LogResponseMessage` с ошибкой «получение журнала запрещено на этом устройстве» (см. 01, «Права по устройствам»).
 - `latency` (`MeasureLatencyToAsync`): `LatencyProbeCount = 20` × `session.PingAsync(2 с)` с паузой 50 мс; среднее, мин, макс, разброс, потери.
 - `ping`: `cmd.exe /k ping -t <host>`. `remoteDesktop`: `mstsc.exe /v:<host>`. `copyAddress`: адрес без порта в буфер обмена.
 - `openShare` (`Services/NetworkShare.cs`): проверка TCP 445 (2,5 с) → `WNetAddConnection3W` к `\\host\IPC$` без запроса, при ошибке учётных данных — со стандартным диалогом Windows → список общих папок (`NetShareEnum`) → открытие `\\host`. Исходы: `Opened`, `Unreachable`, `Cancelled`, `Refused`, `Failed`; IPv6 записывается как `*.ipv6-literal.net`.

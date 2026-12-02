@@ -28,6 +28,7 @@ public sealed class HubUi
     private readonly MainViewModel _vm;
     private readonly IViewerControl _viewers;
     private readonly UiBridge _bridge;
+    private readonly WinMirroring.Shell.ShellService _shell;
 
     public HubUi(
         MirroringNode node,
@@ -37,9 +38,11 @@ public sealed class HubUi
         MainViewModel vm,
         IViewerControl viewers,
         UiBridge bridge,
-        RemoteGuard guard)
+        RemoteGuard guard,
+        WinMirroring.Shell.ShellService shell)
     {
         _guard = guard;
+        _shell = shell;
         _node = node;
         _input = input;
         _screen = screen;
@@ -156,6 +159,7 @@ public sealed class HubUi
         via.ViaName,
         false,
         null,
+        [],
         []);
 
     private DeviceDto Describe(PeerInfo? peer, PeerIntroduction? via)
@@ -188,7 +192,47 @@ public sealed class HubUi
             via?.ViaName,
             !self && !online && _vm.CanWake(id),
             route,
-            alsoAt);
+            alsoAt,
+            Rights(id, self, peer));
+    }
+
+    /// <summary>The order the rights are shown in, with what each is called here.</summary>
+    private static readonly (WinMirroring.Core.Settings.PeerRight Right, string Label)[] RightLabels =
+    [
+        (WinMirroring.Core.Settings.PeerRight.ViewScreen, "Смотреть экран"),
+        (WinMirroring.Core.Settings.PeerRight.ControlInput, "Управлять мышью и клавиатурой"),
+        (WinMirroring.Core.Settings.PeerRight.SecondMonitor, "Делать второй монитор"),
+        (WinMirroring.Core.Settings.PeerRight.PlaySound, "Играть здесь свой звук"),
+        (WinMirroring.Core.Settings.PeerRight.CaptureSound, "Забирать звук этого устройства"),
+        (WinMirroring.Core.Settings.PeerRight.Microphone, "Присылать микрофон"),
+        (WinMirroring.Core.Settings.PeerRight.Clipboard, "Буфер обмена"),
+        (WinMirroring.Core.Settings.PeerRight.TransferFiles, "Передавать файлы"),
+        (WinMirroring.Core.Settings.PeerRight.FetchLog, "Забирать журнал"),
+        (WinMirroring.Core.Settings.PeerRight.Console, "Открывать консоль"),
+        (WinMirroring.Core.Settings.PeerRight.ElevatedConsole, "Консоль администратора"),
+        (WinMirroring.Core.Settings.PeerRight.Update, "Обновлять это устройство"),
+        (WinMirroring.Core.Settings.PeerRight.Introduce, "Знакомить с новыми устройствами"),
+    ];
+
+    /// <summary>
+    /// What a paired device is allowed to do here: for each right, its own answer (null — по умолчанию) and the
+    /// value that is in force (the default filled in). Empty for this device, for one not paired, and for one only
+    /// heard of through another — a device has rights here once it is paired.
+    /// </summary>
+    private List<RightDto> Rights(string id, bool self, PeerInfo? peer)
+    {
+        if (self || peer is null || !peer.IsPaired || _node.Settings.FindPairedById(id) is not { } record)
+        {
+            return [];
+        }
+
+        var list = new List<RightDto>(RightLabels.Length);
+        foreach (var (right, label) in RightLabels)
+        {
+            list.Add(new RightDto(right.ToString(), label, record.Permissions.Of(right), _node.Settings.IsAllowed(id, right)));
+        }
+
+        return list;
     }
 
     /// <summary>
@@ -468,6 +512,36 @@ public sealed class HubUi
             case "reconnect":
                 return await _vm.ReconnectToAsync(id);
 
+            case "setRight":
+            {
+                if (!Enum.TryParse<WinMirroring.Core.Settings.PeerRight>(call.Text, out var right))
+                {
+                    return "Непонятное право.";
+                }
+
+                if (_node.Settings.FindPairedById(id) is not { } record)
+                {
+                    return "Устройство не сопряжено.";
+                }
+
+                // Changing what a device may do, from a device, is asked about on the screen here first — so that a
+                // device being controlled cannot quietly grant itself more over that very connection.
+                if (!await _guard.ConfirmAsync(
+                        $"Изменить права устройства {name}?",
+                        "Права решают, что это устройство может делать здесь.",
+                        "Да, изменить"))
+                {
+                    return "Отменено.";
+                }
+
+                record.Permissions.Set(right, call.Monitor switch { "allow" => true, "deny" => false, _ => (bool?)null });
+                _node.SaveSettings();
+                _shell.ApplySettings();  // a console whose right was taken away is closed at once
+                _screen.ApplySettings(); // and a screen view that is no longer allowed
+                Changed();
+                return "Права обновлены.";
+            }
+
             case "wake":
                 return await _vm.WakeAsync(id);
 
@@ -550,7 +624,13 @@ public sealed class HubUi
         string? Route,
 
         /// <summary>Other addresses the device answers at now, each with what it is: "100.119.58.45 — Tailscale".</summary>
-        List<string> AlsoAt);
+        List<string> AlsoAt,
+
+        /// <summary>What this device is allowed to do here, right by right; empty unless it is paired.</summary>
+        List<RightDto> Permissions);
+
+    /// <summary>One right of a paired device: its name, what it is called, the owner's own answer (null = default), and the value in force.</summary>
+    private sealed record RightDto(string Key, string Label, bool? Override, bool Effective);
 
     private sealed record CellDto(string DeviceId, string? Monitor, int Column, int Row);
 

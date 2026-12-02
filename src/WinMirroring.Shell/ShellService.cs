@@ -333,7 +333,7 @@ public sealed class ShellService : IAsyncDisposable
 
     private async Task OpenHereAsync(PeerSession session, uint id, bool elevated, CancellationToken gaveUp)
     {
-        if (TurnedOff(elevated) is { } off)
+        if (ConsoleRefusal(session.PeerId, elevated) is { } off)
         {
             await RefuseAsync(session, id, off).ConfigureAwait(false);
             return;
@@ -382,7 +382,7 @@ public sealed class ShellService : IAsyncDisposable
             // to something that is no longer allowed opens nothing and is not kept — looked at after the yes was
             // written down and not before, so that it cannot be written down just behind the switching-off that
             // forgets every yes (see ApplySettings), and outlive it.
-            if (TurnedOff(elevated) is { } offMeanwhile)
+            if (ConsoleRefusal(session.PeerId, elevated) is { } offMeanwhile)
             {
                 agreedBefore.TryRemove(session.PeerId, out _);
                 await RefuseAsync(session, id, offMeanwhile).ConfigureAwait(false);
@@ -412,7 +412,7 @@ public sealed class ShellService : IAsyncDisposable
             await RefuseAsync(
                 session,
                 id,
-                TurnedOff(elevated)
+                ConsoleRefusal(session.PeerId, elevated)
                     ?? (elevated ? "права администратора здесь не подтвердили" : "не удалось запустить PowerShell")).ConfigureAwait(false);
             return;
         }
@@ -451,7 +451,7 @@ public sealed class ShellService : IAsyncDisposable
         // And the setting, for the same reason and at the same place: switching it off closes the consoles that
         // can be found (see ApplySettings), and until the line above this one could not be. Switched off before
         // that line, it is seen here; after it, the console is found there.
-        if (TurnedOff(elevated) is { } offNow)
+        if (ConsoleRefusal(session.PeerId, elevated) is { } offNow)
         {
             // Not found means the switching-off got to it first, and has already said so to the device.
             if (_hosted.TryRemove((session.PeerId, id), out var forbidden))
@@ -516,7 +516,7 @@ public sealed class ShellService : IAsyncDisposable
         {
             // Switched off while this waited its turn — the turn can be behind another device's Windows prompt,
             // which is minutes. Nothing is started, and nobody is prompted, for what is no longer allowed.
-            if (TurnedOff(elevated: true) is not null)
+            if (ConsoleRefusal(session.PeerId, elevated: true) is not null)
             {
                 return null;
             }
@@ -563,18 +563,35 @@ public sealed class ShellService : IAsyncDisposable
     /// asked — or null when it may. An administrator console needs both settings: with commands off altogether
     /// there is no kind of console left.
     /// </summary>
-    private string? TurnedOff(bool elevated)
+    /// <summary>
+    /// Why the console this device asks for is refused, or null if it is not. A device may be told no on its own
+    /// (see PeerRight.Console / ElevatedConsole), and the this-device switch still stands behind the default — so
+    /// its wording is kept where that switch is what says no, since a device reads it and a test checks it.
+    /// </summary>
+    private string? ConsoleRefusal(string peerId, bool elevated)
     {
-        var settings = _node.Settings.Shell;
-        if (!settings.AllowCommands)
+        var settings = _node.Settings;
+        if (!settings.IsAllowed(peerId, WinMirroring.Core.Settings.PeerRight.Console))
         {
-            return "выполнение команд выключено на этом устройстве";
+            return settings.Shell.AllowCommands
+                ? "выполнение команд не разрешено для этого устройства"
+                : "выполнение команд выключено на этом устройстве";
         }
 
-        return elevated && !settings.AllowElevatedCommands
-            ? "команды с правами администратора выключены на этом устройстве"
-            : null;
+        if (elevated && !settings.IsAllowed(peerId, WinMirroring.Core.Settings.PeerRight.ElevatedConsole))
+        {
+            return settings.Shell.AllowElevatedCommands
+                ? "команды с правами администратора не разрешены для этого устройства"
+                : "команды с правами администратора выключены на этом устройстве";
+        }
+
+        return null;
     }
+
+    /// <summary>Whether any paired device may open an administrator console: what the shared elevated helper is for.</summary>
+    private bool AnyoneMayElevate() =>
+        _node.Settings.PairedPeers.Any(p =>
+            _node.Settings.IsAllowed(p.Id, WinMirroring.Core.Settings.PeerRight.Console) && _node.Settings.IsAllowed(p.Id, WinMirroring.Core.Settings.PeerRight.ElevatedConsole));
 
     /// <summary>
     /// Re-reads the settings that say whether other devices may run commands here, and ends what they no longer
@@ -596,24 +613,12 @@ public sealed class ShellService : IAsyncDisposable
     /// </summary>
     public void ApplySettings()
     {
-        var ordinaryOff = TurnedOff(elevated: false);
-        var elevatedOff = TurnedOff(elevated: true);
-        if (elevatedOff is null)
-        {
-            return;
-        }
-
-        if (ordinaryOff is not null)
-        {
-            _allowed.Clear();
-        }
-
-        _allowedElevated.Clear();
-
+        // Every open console the owner no longer allows — the this-device switch turned off, or this device's own
+        // right taken away — is closed, per device, and the yes behind it forgotten so it is asked about afresh.
         var closed = new List<IHostedShell>();
         foreach (var entry in _hosted)
         {
-            if ((ordinaryOff ?? (entry.Value.Elevated ? elevatedOff : null)) is not { } reason || !_hosted.TryRemove(entry))
+            if (ConsoleRefusal(entry.Key.PeerId, entry.Value.Elevated) is not { } reason || !_hosted.TryRemove(entry))
             {
                 continue;
             }
@@ -625,6 +630,22 @@ public sealed class ShellService : IAsyncDisposable
                 _logger.LogInformation("Closed console {Console} of {Peer}: {Reason}", entry.Key.Id, session.PeerName, reason);
                 Send(session, ShellCodec.Encode(ShellMessageType.Refused, entry.Key.Id, reason));
                 Told(session, "Консоль закрыта", $"{session.PeerName} больше не выполняет здесь команды.");
+            }
+        }
+
+        foreach (var peerId in _allowed.Keys.ToList())
+        {
+            if (ConsoleRefusal(peerId, elevated: false) is not null)
+            {
+                _allowed.TryRemove(peerId, out _);
+            }
+        }
+
+        foreach (var peerId in _allowedElevated.Keys.ToList())
+        {
+            if (ConsoleRefusal(peerId, elevated: true) is not null)
+            {
+                _allowedElevated.TryRemove(peerId, out _);
             }
         }
 
@@ -668,7 +689,7 @@ public sealed class ShellService : IAsyncDisposable
         try
         {
             // Looked at again here: switched back on while this waited, and the helper stays.
-            if (TurnedOff(elevated: true) is not null && _helper is { } helper)
+            if (!AnyoneMayElevate() && _helper is { } helper)
             {
                 _logger.LogInformation("Administrator commands are no longer allowed here; the elevated helper is ended");
                 _helper = null;

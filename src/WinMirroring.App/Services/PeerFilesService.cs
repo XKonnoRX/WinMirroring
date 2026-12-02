@@ -149,6 +149,11 @@ public sealed class PeerFilesService
     private async Task TakeToOpenAsync(PeerSession session, SendFilesRequest request)
     {
         var what = request.Note is { Length: > 0 } note ? note : Describe(request);
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.TransferFiles))
+        {
+            _clipboard.DeclineFiles(session, request, "приём файлов запрещён для этого устройства");
+            return;
+        }
         if (!await AskAsync($"Файлы с {session.PeerName}", $"{session.PeerName} отправил сюда «{what}» ({Size(request.Manifest.TotalSize)}). Принять и открыть?"))
         {
             _clipboard.DeclineFiles(session, request, "пользователь отказался");
@@ -173,6 +178,12 @@ public sealed class PeerFilesService
     private async Task TakeUpdateAsync(PeerSession session, SendFilesRequest request)
     {
         var offered = Version.TryParse(request.Note, out var parsed) ? parsed : null;
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.Update))
+        {
+            _clipboard.DeclineFiles(session, request, "обновление с этого устройства запрещено");
+            return;
+        }
+
         var mine = DeviceInfoService.LocalVersion;
         if (offered is not null && offered <= mine)
         {

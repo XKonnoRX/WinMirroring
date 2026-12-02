@@ -653,7 +653,7 @@ public sealed partial class AudioService : IAsyncDisposable
         {
             _listeners.Remove(session.PeerId);
             _refusedBy.Remove(session.PeerId);
-            if (route.Listen)
+            if (route.Listen && _node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.CaptureSound))
             {
                 _listeners.Add(session.PeerId);
             }
@@ -679,7 +679,7 @@ public sealed partial class AudioService : IAsyncDisposable
             refusing = _refusing.Contains(session.PeerId);
         }
 
-        if (!_node.Settings.Audio.ReceiveEnabled || refusing)
+        if (!_node.Settings.IsAllowed(session.PeerId, WinMirroring.Core.Settings.PeerRight.PlaySound) || refusing)
         {
             // Say so: otherwise that device would mute its own speakers for sound nobody hears.
             if (refusing)

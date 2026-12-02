@@ -13,6 +13,12 @@ export type Monitor = {
 
 export type Sound = { here: 'auto' | 'always' | 'never'; playing: boolean; sentTo: boolean }
 
+/**
+ * One thing a paired device is allowed to do here. `override` is the owner's own answer — null means "по умолчанию",
+ * and then `effective` is the value the default fills in. Changed with the `setRight` command.
+ */
+export type Right = { key: string; label: string; override: boolean | null; effective: boolean }
+
 export type Device = {
   id: string
   name: string
@@ -44,6 +50,8 @@ export type Device = {
   route: string | null
   /** Other addresses the device answers at now, each with what it is. */
   alsoAt: string[]
+  /** What this device is allowed to do here, right by right; empty unless it is paired. */
+  permissions: Right[]
 }
 
 /** One square of the old grid. A cell without a monitor stands for the whole device. */
